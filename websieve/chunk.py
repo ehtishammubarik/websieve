@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from websieve.fences import fence_closes, fence_marker
+
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _TABLE_SEPARATOR = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$")
 _SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?])\s+")
@@ -45,14 +47,13 @@ def _blocks(text: str) -> list[_Block]:
             index += 1
             continue
 
-        fence = re.match(r"^\s*(`{3,}|~{3,})", line)
-        if fence:
-            marker = fence.group(1)[0]
+        marker = fence_marker(line)
+        if marker:
             collected = [line]
             index += 1
             while index < len(lines):
                 collected.append(lines[index])
-                if re.match(rf"^\s*{re.escape(marker)}{{3,}}\s*$", lines[index]):
+                if fence_closes(lines[index], marker):
                     index += 1
                     break
                 index += 1
@@ -81,7 +82,7 @@ def _blocks(text: str) -> list[_Block]:
         while index < len(lines):
             if not lines[index].strip() or _HEADING.match(lines[index]):
                 break
-            if re.match(r"^\s*(`{3,}|~{3,})", lines[index]) or _is_table_start(lines, index):
+            if fence_marker(lines[index]) or _is_table_start(lines, index):
                 break
             paragraph.append(lines[index].strip())
             index += 1

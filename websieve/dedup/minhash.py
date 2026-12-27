@@ -162,6 +162,36 @@ class LSHIndex:
     def __len__(self) -> int:
         return len(self._signatures)
 
+    def export_state(self) -> dict:
+        """Signatures and buckets as JSON-shaped lists, for a checkpoint.
+
+        Buckets are keyed by ``(band, rows)`` tuples, which JSON cannot carry,
+        so they travel as ``[band, rows, keys]`` triples and are rebuilt on
+        import.
+        """
+        return {
+            "signatures": [[key, list(sig)] for key, sig in self._signatures.items()],
+            "buckets": [
+                [band, list(rows), list(keys)] for (band, rows), keys in self._buckets.items()
+            ],
+        }
+
+    def import_state(self, state: dict) -> None:
+        for key, sig in state["signatures"]:
+            if len(sig) != self.num_perm:
+                raise ValueError(
+                    f"signature for {key!r} has length {len(sig)}, but num_perm is {self.num_perm}"
+                )
+        self._signatures = {key: tuple(sig) for key, sig in state["signatures"]}
+        self._buckets = {}
+        for band, rows, keys in state["buckets"]:
+            if not 0 <= int(band) < self.bands:
+                raise ValueError(f"bucket band {band} is outside 0..{self.bands - 1}")
+            for key in keys:
+                if key not in self._signatures:
+                    raise ValueError(f"bucket references unknown key {key!r}")
+            self._buckets[(int(band), tuple(rows))] = list(keys)
+
 
 def deduplicate(
     docs, *, threshold: float = 0.8, num_perm: int = 128, bands: int = 32, ngram: int = 5

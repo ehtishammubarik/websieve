@@ -177,6 +177,25 @@ quality rule failures (a document can fail several):
 
 That breakdown is the point. A filter you cannot attribute is a filter you cannot tune.
 
+### Checkpoints and resume
+
+A run that dies at hour eight of twelve does not have to start over:
+
+```bash
+websieve build crawl.jsonl -o dataset/ --checkpoint-dir ckpt/
+websieve build crawl.jsonl -o dataset/ --checkpoint-dir ckpt/ --resume   # after the crash
+```
+
+`--checkpoint-dir` periodically flushes the counters, the dedup index, and the
+writer position to a versioned checkpoint (`--checkpoint-every N` sets the
+interval, default 1,000 input documents). Checkpoints are written only where
+no document is in flight, so a resumed run replays at most the input since the
+last checkpoint and ends with the same corpus as an uninterrupted run.
+`--resume` refuses a checkpoint written by a different websieve version or
+with different build flags, because dedup state restored under different
+settings is silently wrong. A completed run deletes its checkpoint; without
+`--checkpoint-dir` none of this runs.
+
 ### Inspect before you commit
 
 ```bash

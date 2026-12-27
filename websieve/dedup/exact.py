@@ -84,3 +84,15 @@ class ExactDeduper:
 
     def __len__(self) -> int:
         return len(self._seen)
+
+    def export_state(self) -> list[list[str]]:
+        """Hash-to-first-key pairs, in a JSON-shaped shape for a checkpoint."""
+        return [[h, key] for h, key in self._seen.items()]
+
+    def import_state(self, state: list[list[str]]) -> None:
+        """Replace the index with checkpointed pairs.
+
+        Trusts its caller on shape: the checkpoint loader validates the file,
+        and the pairs carry no structure to get subtly wrong beyond length.
+        """
+        self._seen = dict(state)

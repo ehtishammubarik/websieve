@@ -65,6 +65,7 @@ Shipped, tested, and on PyPI.
 | **Reproducible performance benchmark** | stage throughput, dedup accuracy, and peak RSS with pinned input and machine-readable results ([#38]) |
 | **Live build progress** | stderr-only seen, kept, keep-rate, and throughput counters for unknown-length streams ([#40]) |
 | **Semantic chunking for RAG** | `--chunk` splits at headings, paragraphs, and sentence boundaries after dedup, keeping fenced code and tables atomic ([#20], [#41] by @adity982) |
+| **Resumable builds** | `--checkpoint-dir` and `--resume`; a resumed run replays deterministically and matches an uninterrupted one, asserted by a test that kills a build mid-stream ([#50]) |
 
 ## Next (0.2)
 
@@ -73,7 +74,6 @@ that most affect whether this survives contact with production work.
 
 | Item | Why it matters |
 | :--- | :--- |
-| [Resumable runs](https://github.com/ehtishammubarik/websieve/issues/2) | A crash 8 hours into a 12-hour job currently means starting over |
 | [Persistent dedup index](https://github.com/ehtishammubarik/websieve/issues/5) | Deduplicate a second crawl against the first instead of re-reading both |
 | [`websieve report`](https://github.com/ehtishammubarik/websieve/issues/12) | An HTML corpus report you can hand to someone who will not read `stats.json` |
 | [Dataset card](https://github.com/ehtishammubarik/websieve/issues/13) | Publishing a dataset without one is how provenance gets lost |
@@ -152,6 +152,7 @@ marks items I would genuinely rather not do alone.
 [`CONTRIBUTING.md`](CONTRIBUTING.md) says how to claim one so two people do not
 build it twice.
 
+[#2]: https://github.com/ehtishammubarik/websieve/issues/2
 [#10]: https://github.com/ehtishammubarik/websieve/pull/10
 [#19]: https://github.com/ehtishammubarik/websieve/pull/19
 [#20]: https://github.com/ehtishammubarik/websieve/issues/20
@@ -165,3 +166,4 @@ build it twice.
 [#40]: https://github.com/ehtishammubarik/websieve/pull/40
 [#41]: https://github.com/ehtishammubarik/websieve/pull/41
 [#44]: https://github.com/ehtishammubarik/websieve/issues/44
+[#50]: https://github.com/ehtishammubarik/websieve/issues/50

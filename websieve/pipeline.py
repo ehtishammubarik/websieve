@@ -20,6 +20,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from typing import Any
 
 from .clean.boilerplate import extract
 from .clean.normalize import normalize
@@ -54,6 +55,47 @@ class PipelineStats:
     @property
     def keep_rate(self) -> float:
         return self.kept / self.seen if self.seen else 0.0
+
+    def state(self) -> dict[str, Any]:
+        """Every raw counter, for a checkpoint.
+
+        ``to_dict`` is the report a human reads; it derives ``dropped`` and
+        ``keep_rate``. A checkpoint must store the counters themselves so a
+        resumed run keeps counting from where the interrupted one stopped,
+        without re-deriving anything.
+        """
+        return {
+            "seen": self.seen,
+            "kept": self.kept,
+            "dropped_empty": self.dropped_empty,
+            "dropped_exact_dup": self.dropped_exact_dup,
+            "dropped_quality": self.dropped_quality,
+            "dropped_near_dup": self.dropped_near_dup,
+            "malformed": self.malformed,
+            "quality_failures": dict(self.quality_failures),
+        }
+
+    def restore(self, state: dict[str, Any]) -> None:
+        """Replace every counter from a checkpoint's ``stats`` block.
+
+        A missing key means the checkpoint was truncated or written by a
+        different format, and restoring partially would make the resumed run's
+        stats lie about the corpus, so that fails loudly here.
+        """
+        for name in (
+            "seen",
+            "kept",
+            "dropped_empty",
+            "dropped_exact_dup",
+            "dropped_quality",
+            "dropped_near_dup",
+            "malformed",
+        ):
+            try:
+                setattr(self, name, state[name])
+            except KeyError as exc:
+                raise ValueError(f"stats state is missing {name!r}") from exc
+        self.quality_failures = dict(state.get("quality_failures", {}))
 
     def to_dict(self) -> dict:
         return {
@@ -137,6 +179,19 @@ class Pipeline:
         self._exact = ExactDeduper(self.config.exact_level)
         self._hasher = MinHash(num_perm=self.config.num_perm)
         self._lsh = LSHIndex(num_perm=self.config.num_perm, bands=self.config.bands)
+
+    def dedup_state(self) -> dict[str, Any]:
+        """The exact and near-dedup indexes, for a checkpoint.
+
+        The dedup index is the reason a crashed run cannot simply be rerun on
+        the surviving output: without it, documents kept before the crash are
+        indistinguishable from new ones, and rerunning would double them.
+        """
+        return {"exact": self._exact.export_state(), "lsh": self._lsh.export_state()}
+
+    def restore_dedup_state(self, state: dict[str, Any]) -> None:
+        self._exact.import_state(state["exact"])
+        self._lsh.import_state(state["lsh"])
 
     def process(
         self,

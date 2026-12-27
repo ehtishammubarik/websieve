@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Resumable builds** ([#50], [#2]). A crash mid-corpus no longer means
+  starting over: `--checkpoint-dir DIR` periodically flushes the counters, the
+  dedup index, and the writer position to a versioned checkpoint, and
+  `--resume` continues an interrupted run from the last one. Checkpoints are
+  written only where no document is in flight, so a resumed run replays at
+  most the input since the last checkpoint and ends with the same corpus as an
+  uninterrupted run, which a test that kills a build mid-stream asserts.
+  Resume refuses a checkpoint written by a different websieve version or with
+  different build flags, because dedup state restored under different settings
+  is silently wrong.
+
 ## [0.1.2] - 2026-08-30
 
 Eleven changes since 0.1.1. The theme is the arithmetic closing: a line that

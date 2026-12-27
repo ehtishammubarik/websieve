@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
 from . import __version__
+from .checkpoint import CHECKPOINT_NAME, CheckpointError, CheckpointManager, load_checkpoint
 from .chunk import semantic_chunks
 from .clean.boilerplate import extract
 from .dedup.minhash import deduplicate
@@ -43,12 +44,23 @@ def _read_docs(
     path: str,
     stats: PipelineStats | None = None,
     on_progress: Callable[[PipelineStats], None] | None = None,
+    resume_from: int = 0,
 ) -> Iterator[Document]:
+    """Stream documents, skipping the first ``resume_from`` non-blank lines.
+
+    The skipped lines were already parsed, counted, or warned about by the
+    interrupted run that wrote the checkpoint; re-warning for them here would
+    make the resumed run disagree with the crashed one about the same input.
+    """
     fh = _open_input(path)
     try:
-        for lineno, line in enumerate(fh, 1):
-            line = line.strip()
+        records = 0
+        for lineno, raw in enumerate(fh, 1):
+            line = raw.strip()
             if not line:
+                continue
+            records += 1
+            if records <= resume_from:
                 continue
             try:
                 yield Document.from_dict(json.loads(line))
@@ -127,9 +139,29 @@ def _sample_docs(docs: Iterator[Document], n: int, rng: random.Random) -> list[D
 # ---------------------------------------------------------------------------
 
 
+def _resolve_checkpoint_path(value: str, checkpoint_dir: str | None) -> Path:
+    """``--resume PATH`` as given, or the run's own checkpoint when given bare.
+
+    A bare filename joins ``--checkpoint-dir`` because that is where the
+    interrupted run wrote it, and that is the spelling ``--resume`` with no
+    value means.
+    """
+    if value == "":
+        if checkpoint_dir is None:
+            raise ValueError("--resume without a path needs --checkpoint-dir")
+        return Path(checkpoint_dir) / CHECKPOINT_NAME
+    path = Path(value)
+    if checkpoint_dir is not None and not path.is_absolute() and len(path.parts) == 1:
+        return Path(checkpoint_dir) / path
+    return path
+
+
 def cmd_build(args: argparse.Namespace) -> int:
     if args.chunk is not None and args.chunk_overlap >= args.chunk:
         print("error: --chunk-overlap must be smaller than --chunk", file=sys.stderr)
+        return 2
+    if args.checkpoint_dir is None and args.checkpoint_every is not None:
+        print("error: --checkpoint-every requires --checkpoint-dir", file=sys.stderr)
         return 2
     config = PipelineConfig(
         exact_level=args.exact_level,
@@ -139,28 +171,84 @@ def cmd_build(args: argparse.Namespace) -> int:
         run_quality=not args.no_quality,
         run_near_dedup=not args.no_dedup,
     )
+    build_params = {
+        "shard_size": args.shard_size,
+        "compress": not args.no_compress,
+        "chunk": args.chunk,
+        "chunk_overlap": args.chunk_overlap,
+    }
     pipeline = Pipeline(config)
     progress = _ProgressReporter(args.progress_every)
+    resumed = None
+    if args.resume is not None:
+        try:
+            ckpt_path = _resolve_checkpoint_path(args.resume, args.checkpoint_dir)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        if not ckpt_path.exists():
+            print(
+                f"error: no checkpoint at {ckpt_path}; resume needs a build "
+                "that ran with --checkpoint-dir and stopped early",
+                file=sys.stderr,
+            )
+            return 1
+        try:
+            resumed = load_checkpoint(ckpt_path, config=config, build_params=build_params)
+        except CheckpointError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
 
-    with JsonlShardWriter(
+    if resumed is not None:
+        try:
+            pipeline.stats.restore(resumed["stats"])
+            pipeline.restore_dedup_state(resumed["dedup"])
+        except (KeyError, TypeError, ValueError) as exc:
+            print(f"error: checkpoint state cannot be restored: {exc}", file=sys.stderr)
+            return 1
+        resume_from = resumed["input_offset"]
+    else:
+        resume_from = 0
+
+    writer = JsonlShardWriter(
         args.output, shard_size=args.shard_size, compress=not args.no_compress
-    ) as writer:
-        docs = _read_docs(args.input, pipeline.stats, progress)
+    )
+    if resumed is not None:
+        try:
+            writer.resume_from(resumed["writer"])
+        except (KeyError, TypeError, ValueError) as exc:
+            print(f"error: checkpoint writer state cannot be restored: {exc}", file=sys.stderr)
+            return 1
+
+    checkpoint = None
+    if args.checkpoint_dir is not None:
+        checkpoint = CheckpointManager(args.checkpoint_dir, every=args.checkpoint_every or 1000)
+        checkpoint.attach(pipeline, writer, config=config, build_params=build_params)
+        if resumed is not None:
+            checkpoint.mark_resumed(pipeline.stats.seen)
+
+    with writer:
+        docs = _read_docs(args.input, pipeline.stats, progress, resume_from=resume_from)
         for doc in pipeline.process(docs, on_progress=progress):
             if args.chunk is None:
                 writer.write(doc.to_dict())
-                continue
-            for index, chunk in enumerate(
-                semantic_chunks(doc.text, max_chars=args.chunk, overlap=args.chunk_overlap)
-            ):
-                record = doc.to_dict()
-                record.update(
-                    text=chunk.text,
-                    chunk_index=index,
-                    heading_path=list(chunk.heading_path),
-                )
-                writer.write(record)
+            else:
+                for index, chunk in enumerate(
+                    semantic_chunks(doc.text, max_chars=args.chunk, overlap=args.chunk_overlap)
+                ):
+                    record = doc.to_dict()
+                    record.update(
+                        text=chunk.text,
+                        chunk_index=index,
+                        heading_path=list(chunk.heading_path),
+                    )
+                    writer.write(record)
+            if checkpoint is not None:
+                checkpoint.save_if_due()
         manifest = writer.close()
+
+    if checkpoint is not None:
+        checkpoint.clear()
 
     stats = pipeline.stats
     report = {"stats": stats.to_dict(), "manifest": manifest, "websieve_version": __version__}
@@ -322,6 +410,28 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="N",
         default=10_000,
         help="report progress to stderr every N input records; 0 disables",
+    )
+    b.add_argument(
+        "--checkpoint-dir",
+        metavar="DIR",
+        default=None,
+        help="write periodic checkpoints to DIR so an interrupted build can resume",
+    )
+    b.add_argument(
+        "--checkpoint-every",
+        type=_positive_int,
+        metavar="N",
+        default=None,
+        help="checkpoint every N input documents (default: 1000; requires --checkpoint-dir)",
+    )
+    b.add_argument(
+        "--resume",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="PATH",
+        help="resume an interrupted build from its checkpoint; without a path, "
+        "resumes <checkpoint-dir>/checkpoint.json",
     )
     strict_group = b.add_mutually_exclusive_group()
     strict_group.add_argument(

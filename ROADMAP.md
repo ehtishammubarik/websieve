@@ -65,7 +65,7 @@ Shipped, tested, and on PyPI.
 | **Reproducible performance benchmark** | stage throughput, dedup accuracy, and peak RSS with pinned input and machine-readable results ([#38]) |
 | **Live build progress** | stderr-only seen, kept, keep-rate, and throughput counters for unknown-length streams ([#40]) |
 | **Semantic chunking for RAG** | `--chunk` splits at headings, paragraphs, and sentence boundaries after dedup, keeping fenced code and tables atomic ([#20], [#41] by @adity982) |
-| **Chunk-level near-deduplication** | `build --chunk N --dedup-level chunk` keeps the first matching passage and its source ([#21](https://github.com/ehtishammubarik/websieve/issues/21), unreleased) |
+| **Chunk-level near-deduplication** | `build --chunk N --dedup-level chunk` keeps the first matching passage and its source ([#21](https://github.com/ehtishammubarik/websieve/issues/21), [#60](https://github.com/ehtishammubarik/websieve/pull/60), unreleased) |
 
 ## Next (0.2)
 

@@ -5,6 +5,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .dedup.exact import raw_hash
+from .dedup.minhash import LSHIndex, MinHash
+
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _TABLE_SEPARATOR = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$")
 _SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?])\s+")
@@ -16,6 +19,35 @@ class Chunk:
 
     text: str
     heading_path: tuple[str, ...]
+
+
+class ChunkDeduper:
+    """First matching chunk wins across the entire build, including shard boundaries."""
+
+    def __init__(self, *, threshold: float, num_perm: int, bands: int) -> None:
+        self._threshold = threshold
+        self._hasher = MinHash(num_perm=num_perm)
+        self._index = LSHIndex(num_perm=num_perm, bands=bands)
+        self._symbols: set[str] = set()
+        self.seen = 0
+        self.kept = 0
+
+    def keep(self, chunk: Chunk) -> bool:
+        self.seen += 1
+        if re.search(r"\w", chunk.text):
+            sig = self._hasher.signature(chunk.text)
+            if self._index.duplicates(sig, self._threshold):
+                return False
+            # Neither a URL nor a chunk's position is unique across a crawl.
+            self._index.add(str(self.seen), sig)
+        else:
+            # All tokenless texts have the same empty MinHash signature.
+            digest = raw_hash(chunk.text)
+            if digest in self._symbols:
+                return False
+            self._symbols.add(digest)
+        self.kept += 1
+        return True
 
 
 @dataclass(frozen=True, slots=True)

@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
 from . import __version__
-from .chunk import semantic_chunks
+from .chunk import ChunkDeduper, semantic_chunks
 from .clean.boilerplate import extract
 from .dedup.minhash import deduplicate
 from .export.writers import JsonlShardWriter
@@ -128,6 +128,9 @@ def _sample_docs(docs: Iterator[Document], n: int, rng: random.Random) -> list[D
 
 
 def cmd_build(args: argparse.Namespace) -> int:
+    if args.dedup_level == "chunk" and args.chunk is None:
+        print("error: --dedup-level chunk requires --chunk", file=sys.stderr)
+        return 2
     if args.chunk is not None and args.chunk_overlap >= args.chunk:
         print("error: --chunk-overlap must be smaller than --chunk", file=sys.stderr)
         return 2
@@ -137,9 +140,14 @@ def cmd_build(args: argparse.Namespace) -> int:
         num_perm=args.num_perm,
         bands=args.bands,
         run_quality=not args.no_quality,
-        run_near_dedup=not args.no_dedup,
+        run_near_dedup=not args.no_dedup and args.dedup_level == "document",
     )
     pipeline = Pipeline(config)
+    chunk_deduper = None
+    if args.dedup_level == "chunk" and not args.no_dedup:
+        chunk_deduper = ChunkDeduper(
+            threshold=args.threshold, num_perm=args.num_perm, bands=args.bands
+        )
     progress = _ProgressReporter(args.progress_every)
 
     with JsonlShardWriter(
@@ -153,6 +161,8 @@ def cmd_build(args: argparse.Namespace) -> int:
             for index, chunk in enumerate(
                 semantic_chunks(doc.text, max_chars=args.chunk, overlap=args.chunk_overlap)
             ):
+                if chunk_deduper is not None and not chunk_deduper.keep(chunk):
+                    continue
                 record = doc.to_dict()
                 record.update(
                     text=chunk.text,
@@ -164,6 +174,12 @@ def cmd_build(args: argparse.Namespace) -> int:
 
     stats = pipeline.stats
     report = {"stats": stats.to_dict(), "manifest": manifest, "websieve_version": __version__}
+    if chunk_deduper is not None:
+        report["chunks"] = {
+            "seen": chunk_deduper.seen,
+            "kept": chunk_deduper.kept,
+            "dropped_near_dup": chunk_deduper.seen - chunk_deduper.kept,
+        }
     (Path(args.output) / "stats.json").write_text(
         json.dumps(report, indent=2) + "\n", encoding="utf-8"
     )
@@ -283,7 +299,7 @@ def build_parser() -> argparse.ArgumentParser:
             "--threshold",
             type=float,
             default=0.80,
-            help="Jaccard similarity above which documents are duplicates",
+            help="minimum estimated Jaccard similarity for near-duplicates",
         )
         sp.add_argument(
             "--num-perm",
@@ -299,6 +315,12 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--shard-size", type=int, default=10_000)
     b.add_argument(
         "--exact-level", default="normalized", choices=["raw", "normalized", "structural"]
+    )
+    b.add_argument(
+        "--dedup-level",
+        choices=["document", "chunk"],
+        default="document",
+        help="run near-duplicate removal on documents (default) or chunks (requires --chunk)",
     )
     b.add_argument("--no-quality", action="store_true", help="skip quality filtering")
     b.add_argument("--no-dedup", action="store_true", help="skip near-duplicate removal")

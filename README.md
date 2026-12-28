@@ -132,7 +132,7 @@ Or run against a file:
 websieve build crawl.jsonl -o dataset/ --threshold 0.85 --shard-size 50000
 ```
 
-For RAG output, chunk only after quality filtering and deduplication:
+For RAG output, split the surviving documents into chunks:
 
 ```bash
 websieve build crawl.jsonl -o dataset/ --chunk 512 --chunk-overlap 64
@@ -141,6 +141,28 @@ websieve build crawl.jsonl -o dataset/ --chunk 512 --chunk-overlap 64
 Chunks prefer heading, paragraph, and sentence boundaries, preserve Markdown code fences and
 tables intact, and carry the original `doc_id`, a zero-based `chunk_index`, and `heading_path` for
 citation. Oversized fenced blocks and tables are emitted intact rather than silently split.
+
+By default, near-duplicate detection runs on whole documents. To keep distinct articles
+that share a passage but index that passage only once, use:
+
+```bash
+websieve build crawl.jsonl -o dataset/ --chunk 512 --dedup-level chunk
+```
+
+Exact document deduplication and quality checks still run first. MinHash then compares
+whole chunks across the build, including within a document and across output shards.
+The first match wins. Its URL, document ID, heading path and original chunk index stay
+intact, so indexes can have gaps. A shared passage split differently between chunks
+may not match. The index grows with retained chunks, which can cost more memory than
+document mode.
+
+The same `--threshold`, `--num-perm` and `--bands` apply. `--no-dedup` disables near
+matching at either level. In chunk mode, `stats.json` lists chunk counts under `chunks`
+separately from document stats. A kept document can contribute no output records if all
+its chunks match earlier ones.
+
+To reproduce the comparison on 100 synthetic articles with ten shared notices, run
+`python -m benchmarks.benchmark_chunk_dedup` from the repository root.
 
 You get sharded output, a manifest, and a stats report:
 

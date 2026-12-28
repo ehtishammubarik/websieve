@@ -8,6 +8,8 @@ import pytest
 
 from websieve import __version__
 from websieve.cli import _ProgressReporter, main
+from websieve.export.writers import read_shards
+from websieve.models import Document
 from websieve.pipeline import PipelineStats
 
 PROSE = (
@@ -77,6 +79,83 @@ def test_build_chunks_only_after_document_survives_dedup(tmp_path):
     assert {record["doc_id"] for record in records} == {records[0]["doc_id"]}
     assert [record["chunk_index"] for record in records] == list(range(len(records)))
     assert all(record["heading_path"] == ["Guide"] for record in records)
+
+
+def _build_chunks(tmp_path, docs, *options):
+    src = write_input(tmp_path, docs)
+    out = tmp_path / "chunks"
+    args = ["build", src, "-o", str(out), "--chunk", "5000", "--no-quality", "--shard-size", "1"]
+    assert main([*args, *options]) == 0
+    return list(read_shards(out)), json.loads((out / "stats.json").read_text())
+
+
+def test_shared_section_keeps_both_sources_and_original_positions(tmp_path):
+    shared = "# Notice\n\n" + " ".join(f"word{i}" for i in range(500))
+    docs = [
+        {"url": "first", "text": f"{shared}\n\n# North\n\nThe northern survey."},
+        {"url": "second", "text": f"{shared}\n\n# South\n\nThe southern survey."},
+    ]
+    records, report = _build_chunks(tmp_path, docs, "--dedup-level", "chunk")
+
+    # The shared section dominates both documents. Whole-document MinHash
+    # would lose the second survey before the chunker ever saw it.
+    assert [(r["url"], r["chunk_index"], r["heading_path"]) for r in records] == [
+        ("first", 0, ["Notice"]),
+        ("first", 1, ["North"]),
+        ("second", 1, ["South"]),
+    ]
+    assert records[0]["text"] == shared
+    assert records[0]["doc_id"] == Document(url="first").doc_id
+    assert records[-1]["doc_id"] == Document(url="second").doc_id
+    assert report["stats"]["kept"] == 2
+    assert report["manifest"]["total_records"] == 3
+    assert report["chunks"] == {"seen": 4, "kept": 3, "dropped_near_dup": 1}
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        ([], 2),
+        (["--threshold", "1"], 3),
+        (["--no-dedup"], 3),
+    ],
+)
+def test_chunk_dedup_verifies_near_matches_and_respects_flags(tmp_path, options, expected):
+    passage = " ".join(f"term{i}" for i in range(150))
+    docs = [
+        {"url": "a", "text": passage},
+        {"url": "b", "text": passage.replace("term42", "edited")},
+        {"url": "c", "text": "Unrelated notes from another field."},
+    ]
+    records, _ = _build_chunks(tmp_path, docs, "--dedup-level", "chunk", *options)
+    assert len(records) == expected
+    assert records[0]["text"] == passage
+    assert records[-1]["url"] == "c"
+
+
+def test_chunk_dedup_does_not_merge_unrelated_symbol_only_chunks(tmp_path):
+    docs = [
+        {"url": "a", "text": "# Alpha\n\n" + "!" * 5000},
+        {"url": "b", "text": "# Beta\n\n" + "?" * 5000},
+    ]
+    records, _ = _build_chunks(tmp_path, docs, "--dedup-level", "chunk")
+    assert [r["text"] for r in records] == ["# Alpha", "!" * 5000, "# Beta", "?" * 5000]
+
+
+def test_chunk_dedup_does_not_renumber_after_a_repeated_section(tmp_path):
+    text = "# First\n\nSame block.\n\n# First\n\nSame block.\n\n# Last\n\nDifferent."
+    docs = [{"url": "a", "text": text}, {"url": "b", "text": text}]
+    records, report = _build_chunks(tmp_path, docs, "--dedup-level", "chunk")
+    assert [r["chunk_index"] for r in records] == [0, 2]
+    assert report["stats"]["dropped_by_stage"]["exact_duplicate"] == 1
+    assert report["chunks"]["seen"] == 3
+
+
+def test_chunk_dedup_requires_chunk_size(tmp_path, capsys):
+    out = tmp_path / "ds"
+    assert main(["build", "-", "-o", str(out), "--dedup-level", "chunk"]) == 2
+    assert "--dedup-level chunk requires --chunk" in capsys.readouterr().err
+    assert not out.exists()
 
 
 def test_build_rejects_overlap_not_smaller_than_chunk(tmp_path, capsys):

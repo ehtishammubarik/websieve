@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `build --dedup-level chunk` applies near-duplicate detection to chunks while
+  retaining their original citation metadata ([#21](https://github.com/ehtishammubarik/websieve/issues/21)).
+  Whole-document near-deduplication remains the default.
+
 ## [0.1.2] - 2026-08-30
 
 Eleven changes since 0.1.1. The theme is the arithmetic closing: a line that

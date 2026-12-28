@@ -65,6 +65,7 @@ Shipped, tested, and on PyPI.
 | **Reproducible performance benchmark** | stage throughput, dedup accuracy, and peak RSS with pinned input and machine-readable results ([#38]) |
 | **Live build progress** | stderr-only seen, kept, keep-rate, and throughput counters for unknown-length streams ([#40]) |
 | **Semantic chunking for RAG** | `--chunk` splits at headings, paragraphs, and sentence boundaries after dedup, keeping fenced code and tables atomic ([#20], [#41] by @adity982) |
+| **Chunk-level near-deduplication** | `build --chunk N --dedup-level chunk` keeps the first matching passage and its source ([#21](https://github.com/ehtishammubarik/websieve/issues/21), unreleased) |
 
 ## Next (0.2)
 
@@ -90,7 +91,6 @@ and none of it blocks 0.2.
 | [Parallel processing](https://github.com/ehtishammubarik/websieve/issues/15) | Multiprocessing over shards. Dedup is the hard part, because the index is shared state; likely partition by URL host |
 | [PII detection](https://github.com/ehtishammubarik/websieve/issues/16) | Absent today, and its absence is a compliance trap for anyone publishing a dataset. An optional extra, and never implied without one |
 | [Quality classifier](https://github.com/ehtishammubarik/websieve/issues/22) | An optional learned filter alongside the heuristics, in the style of the FineWeb educational classifier |
-| [Near-duplicate detection across chunks](https://github.com/ehtishammubarik/websieve/issues/21) | Not just whole documents |
 | [Streaming from S3 and GCS](https://github.com/ehtishammubarik/websieve/issues/7) | Read a crawl without staging it locally |
 | [HuggingFace Hub publishing](https://github.com/ehtishammubarik/websieve/issues/17) | Straight from `build` |
 | [`websieve doctor`](https://github.com/ehtishammubarik/websieve/issues/18) | Recommend thresholds instead of making people guess |

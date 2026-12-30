@@ -847,3 +847,81 @@ def test_valid_non_ascii_text_is_untouched(tmp_path):
     record = json.loads((out / "shard-00000.jsonl").read_text(encoding="utf-8"))
     assert "Zürich, 東京, Kraków" in record["text"] and "🙂" in record["text"]
     assert json.loads((out / "stats.json").read_text())["stats"]["malformed"] == 0
+
+
+# --------------------------------------------------------------------------
+# A byte order mark at the start of the input (issue #69)
+#
+# Windows tools write one when asked for UTF-8. It is not whitespace, so the
+# first record failed to parse and was counted as malformed.
+# --------------------------------------------------------------------------
+
+BOM = b"\xef\xbb\xbf"
+
+
+def write_with_bom(tmp_path, docs, *, newline=b"\n"):
+    p = tmp_path / "in.jsonl"
+    p.write_bytes(BOM + newline.join(json.dumps(d).encode() for d in docs) + newline)
+    return str(p)
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+def test_a_leading_bom_does_not_cost_the_first_record(tmp_path, newline, capsys):
+    docs = [{"url": "u1", "text": PROSE}, {"url": "u2", "text": PROSE + " Second."}]
+    src = write_with_bom(tmp_path, docs, newline=newline)
+    out = tmp_path / "out"
+
+    assert main(["build", src, "-o", str(out), "--no-compress", "--no-dedup", "--strict"]) == 0
+
+    stats = json.loads((out / "stats.json").read_text())["stats"]
+    assert stats["kept"] == 2
+    assert stats["malformed"] == 0
+    assert "skipping line" not in capsys.readouterr().err
+    first = json.loads((out / "shard-00000.jsonl").read_text().split("\n")[0])
+    assert first["url"] == "u1"
+
+
+def test_assess_counts_the_record_behind_a_bom(tmp_path, capsys):
+    src = write_with_bom(tmp_path, [{"url": "u1", "text": PROSE}])
+
+    assert main(["assess", src]) == 0
+    assert "documents   1" in capsys.readouterr().err
+
+
+def test_a_leading_bom_on_stdin_is_ignored_too(tmp_path):
+    src = write_with_bom(tmp_path, [{"url": "u1", "text": PROSE}])
+    out = tmp_path / "ds"
+    with open(src, "rb") as fh:
+        r = subprocess.run(
+            [sys.executable, "-m", "websieve.cli", "build", "-", "-o", str(out)],
+            stdin=fh,
+            capture_output=True,
+            env={**os.environ, "PYTHONUTF8": "1"},
+        )
+
+    assert r.returncode == 0
+    assert json.loads((out / "stats.json").read_text())["stats"]["kept"] == 1
+
+
+def test_a_bom_after_the_first_line_is_still_malformed(tmp_path, capsys):
+    """Only a leading mark is a mark. Mid-file it is data, and not JSON."""
+    good = json.dumps({"url": "u1", "text": PROSE}).encode()
+    bad = BOM + json.dumps({"url": "u2", "text": PROSE + " Second."}).encode()
+    p = tmp_path / "in.jsonl"
+    p.write_bytes(good + b"\n" + bad + b"\n")
+    out = tmp_path / "out"
+
+    assert main(["build", str(p), "-o", str(out), "--no-compress"]) == 0
+
+    stats = json.loads((out / "stats.json").read_text())["stats"]
+    assert stats["kept"] == 1 and stats["malformed"] == 1
+    assert "warning: skipping line 2" in capsys.readouterr().err
+
+
+def test_a_file_that_is_only_a_bom_is_empty_not_malformed(tmp_path):
+    p = tmp_path / "in.jsonl"
+    p.write_bytes(BOM)
+    out = tmp_path / "out"
+
+    assert main(["build", str(p), "-o", str(out), "--strict"]) == 0
+    assert json.loads((out / "stats.json").read_text())["stats"]["seen"] == 0

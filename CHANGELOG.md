@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A record with a wrongly typed field no longer kills the run** ([#62], [#63]).
+  `{"url": "u", "text": 7}` is a JSON object, so it passed the [#33] guard, and
+  then raised from inside hashing, normalization or extraction with a traceback
+  naming neither the field nor the line. `url` must now be a string, and `text`
+  and `html` a string or null; anything else is warned about, counted as
+  malformed, and skipped, the same as any other bad line. `null` still means
+  absent and still loads.
+
 ## [0.1.2] - 2026-08-30
 
 Eleven changes since 0.1.1. The theme is the arithmetic closing: a line that
@@ -107,6 +117,8 @@ the ROADMAP false. See the [0.2 milestone](https://github.com/ehtishammubarik/we
 [#38]: https://github.com/ehtishammubarik/websieve/pull/38
 [#39]: https://github.com/ehtishammubarik/websieve/pull/39
 [#40]: https://github.com/ehtishammubarik/websieve/pull/40
+[#62]: https://github.com/ehtishammubarik/websieve/issues/62
+[#63]: https://github.com/ehtishammubarik/websieve/pull/63
 
 ## [0.1.1] - 2026-07-28
 

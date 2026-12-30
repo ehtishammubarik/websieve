@@ -82,6 +82,12 @@ def _read_docs(
     fh = _open_input(path)
     try:
         for lineno, line in enumerate(fh, 1):
+            if lineno == 1:
+                # Windows tools write a byte order mark when asked for UTF-8.
+                # It is not whitespace, so strip() leaves it, and json.loads
+                # then rejects a first record with nothing wrong in it. Only
+                # the first line: anywhere else U+FEFF is data. See #69.
+                line = line.removeprefix("\ufeff")
             line = line.strip()
             if not line:
                 continue

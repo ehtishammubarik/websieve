@@ -32,6 +32,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its line number and the offending byte, counted in `malformed`, and skipped,
   so `--strict` and `--max-malformed` apply to it. The bytes are not replaced
   or guessed at: nothing enters the dataset that the crawler did not produce.
+- **A UTF-8 byte order mark no longer costs the first record** ([#69], [#70]).
+  Windows PowerShell 5, Excel and Notepad write `EF BB BF` at the start of a
+  UTF-8 file. The mark is not whitespace, so the first line failed to parse and
+  its record was counted as malformed and skipped, which also made `--strict`
+  fail a file with nothing wrong in it. A leading mark is now ignored, for a
+  file and for stdin alike. A U+FEFF on any later line is data and is still
+  reported.
 
 ## [0.1.2] - 2026-08-30
 
@@ -139,6 +146,8 @@ the ROADMAP false. See the [0.2 milestone](https://github.com/ehtishammubarik/we
 [#66]: https://github.com/ehtishammubarik/websieve/pull/66
 [#67]: https://github.com/ehtishammubarik/websieve/issues/67
 [#68]: https://github.com/ehtishammubarik/websieve/pull/68
+[#69]: https://github.com/ehtishammubarik/websieve/issues/69
+[#70]: https://github.com/ehtishammubarik/websieve/pull/70
 
 ## [0.1.1] - 2026-07-28
 

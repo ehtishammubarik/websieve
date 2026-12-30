@@ -62,6 +62,7 @@ Shipped, tested, and on PyPI.
 | **`--version` and `websieve.__version__`** | recorded into `manifest.json` and `stats.json` ([#32]) |
 | **Non-object JSON lines warned, not fatal** | `[1,2,3]`, `"x"`, `42`, `true`, `null` ([#33]) |
 | **Wrongly typed fields warned, not fatal** | a non-string `url`, `text` or `html` is counted as malformed; `null` still means absent ([#63]) |
+| **Invalid UTF-8 warned, not fatal** | a mis-encoded line is counted as malformed with its line number and byte; nothing is replaced or guessed ([#68]) |
 | **Fragmented short-body extraction** | dominant sidebars no longer suppress runs of short semantic paragraphs ([#39]) |
 | **Reproducible performance benchmark** | stage throughput, dedup accuracy, and peak RSS with pinned input and machine-readable results ([#38]) |
 | **Live build progress** | stderr-only seen, kept, keep-rate, and throughput counters for unknown-length streams ([#40]) |
@@ -166,4 +167,5 @@ build it twice.
 [#40]: https://github.com/ehtishammubarik/websieve/pull/40
 [#41]: https://github.com/ehtishammubarik/websieve/pull/41
 [#63]: https://github.com/ehtishammubarik/websieve/pull/63
+[#68]: https://github.com/ehtishammubarik/websieve/pull/68
 [#44]: https://github.com/ehtishammubarik/websieve/issues/44

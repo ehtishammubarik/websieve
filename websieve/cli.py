@@ -26,6 +26,7 @@ from . import __version__
 from .chunk import semantic_chunks
 from .clean.boilerplate import extract
 from .dedup.minhash import deduplicate
+from .export.card import render_dataset_card
 from .export.writers import JsonlShardWriter
 from .models import Document
 from .pipeline import Pipeline, PipelineConfig, prepare
@@ -244,6 +245,8 @@ def cmd_build(args: argparse.Namespace) -> int:
         f"in {manifest['shard_count']} shard(s) to {args.output}",
         file=sys.stderr,
     )
+    if args.dataset_card:
+        _write_dataset_card(args, stats.to_dict(), manifest)
     if args.strict and stats.malformed > 0:
         print(
             f"error: --strict set but {stats.malformed} malformed line(s) "
@@ -259,6 +262,38 @@ def cmd_build(args: argparse.Namespace) -> int:
         )
         return 1
     return 0
+
+
+def _write_dataset_card(args: argparse.Namespace, stats: dict, manifest: dict) -> None:
+    """Write README.md beside the shards, unless one is already there.
+
+    An existing README is left alone because the card is meant to be edited:
+    the licence and the provenance are filled in by hand, and a rebuild that
+    silently reset them to placeholders would undo the only part of the card a
+    person wrote. The cost is that the kept card can describe an older build,
+    so that is said on stderr rather than left to be discovered.
+    """
+    path = Path(args.output) / "README.md"
+    if path.exists():
+        print(
+            f"warning: {path} already exists and was not overwritten; its numbers "
+            "may describe an earlier build. Remove it to generate a new card.",
+            file=sys.stderr,
+        )
+        return
+    settings = {
+        "exact_level": args.exact_level,
+        "run_quality": not args.no_quality,
+        "run_near_dedup": not args.no_dedup,
+        "near_dup_threshold": args.threshold,
+        "num_perm": args.num_perm,
+        "bands": args.bands,
+        "chunk": args.chunk,
+        "chunk_overlap": args.chunk_overlap if args.chunk is not None else None,
+    }
+    card = render_dataset_card(stats, manifest, version=__version__, settings=settings)
+    path.write_text(card, encoding="utf-8")
+    print(f"wrote dataset card to {path}; it has fields to fill in by hand", file=sys.stderr)
 
 
 def cmd_assess(args: argparse.Namespace) -> int:
@@ -394,6 +429,11 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="N",
         default=10_000,
         help="report progress to stderr every N input records; 0 disables",
+    )
+    b.add_argument(
+        "--dataset-card",
+        action="store_true",
+        help="write README.md in the HuggingFace dataset-card format beside the shards",
     )
     strict_group = b.add_mutually_exclusive_group()
     strict_group.add_argument(

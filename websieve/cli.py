@@ -78,6 +78,35 @@ def _nonnegative_int(value: str) -> int:
     return n
 
 
+def _unit_interval(value: str) -> float:
+    x = float(value)
+    if not 0.0 < x <= 1.0:
+        raise argparse.ArgumentTypeError("must be greater than 0 and at most 1")
+    return x
+
+
+def _usage_error(args: argparse.Namespace) -> str | None:
+    """Why this invocation cannot run, or None if it can.
+
+    Checked before any command starts because `build` creates its output
+    directory and writes a manifest on the way out. A mistyped input path used
+    to leave behind a well-formed manifest for a dataset of zero records, which
+    anything checking for the file rather than the exit code reads as a
+    dataset. The flag checks are here for the other half of the same reason:
+    the constructors that enforce them raise after that directory exists.
+    """
+    path = args.input
+    if path != "-":
+        if not Path(path).exists():
+            return f"input not found: {path}"
+        if Path(path).is_dir():
+            return f"input is a directory, expected a file: {path}"
+    num_perm, bands = getattr(args, "num_perm", None), getattr(args, "bands", None)
+    if num_perm is not None and bands is not None and num_perm % bands != 0:
+        return f"--bands ({bands}) must divide --num-perm ({num_perm})"
+    return None
+
+
 class _ProgressReporter:
     """Throttle live pipeline counters and render them to a caller-owned stream."""
 
@@ -281,22 +310,24 @@ def build_parser() -> argparse.ArgumentParser:
     def add_dedup_opts(sp):
         sp.add_argument(
             "--threshold",
-            type=float,
+            type=_unit_interval,
             default=0.80,
             help="Jaccard similarity above which documents are duplicates",
         )
         sp.add_argument(
             "--num-perm",
-            type=int,
+            type=_positive_int,
             default=128,
             help="MinHash permutations; higher is more accurate and slower",
         )
-        sp.add_argument("--bands", type=int, default=32, help="LSH bands; must divide --num-perm")
+        sp.add_argument(
+            "--bands", type=_positive_int, default=32, help="LSH bands; must divide --num-perm"
+        )
 
     b = sub.add_parser("build", help="run the full pipeline to a sharded dataset")
     b.add_argument("input", help="JSONL file, or - for stdin")
     b.add_argument("-o", "--output", required=True, help="output directory")
-    b.add_argument("--shard-size", type=int, default=10_000)
+    b.add_argument("--shard-size", type=_positive_int, default=10_000)
     b.add_argument(
         "--exact-level", default="normalized", choices=["raw", "normalized", "structural"]
     )
@@ -382,6 +413,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    problem = _usage_error(args)
+    if problem is not None:
+        print(f"error: {problem}", file=sys.stderr)
+        return 2
     try:
         return args.func(args)
     except BrokenPipeError:  # pragma: no cover - shell behaviour

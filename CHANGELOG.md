@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `html` a string or null; anything else is warned about, counted as
   malformed, and skipped, the same as any other bad line. `null` still means
   absent and still loads.
+- **A mistyped path or flag is an error message, not a traceback** ([#65],
+  [#66]). `build` with an input path that does not exist raised
+  `FileNotFoundError` after creating the output directory, and left a
+  well-formed `manifest.json` for a dataset of zero records behind a typo. A
+  `--bands` that does not divide `--num-perm` and a zero `--shard-size` raised
+  from inside the run the same way. All are now refused before anything is
+  created, with exit code 2. `--threshold` must be in (0, 1].
 
 ## [0.1.2] - 2026-08-30
 
@@ -119,6 +126,8 @@ the ROADMAP false. See the [0.2 milestone](https://github.com/ehtishammubarik/we
 [#40]: https://github.com/ehtishammubarik/websieve/pull/40
 [#62]: https://github.com/ehtishammubarik/websieve/issues/62
 [#63]: https://github.com/ehtishammubarik/websieve/pull/63
+[#65]: https://github.com/ehtishammubarik/websieve/issues/65
+[#66]: https://github.com/ehtishammubarik/websieve/pull/66
 
 ## [0.1.1] - 2026-07-28
 

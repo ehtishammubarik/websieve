@@ -668,3 +668,87 @@ def test_null_text_and_html_are_absence_not_malformed(tmp_path):
     assert stats["malformed"] == 0
     assert stats["kept"] == 2
     assert stats["dropped_by_stage"]["empty"] == 1
+
+
+# --------------------------------------------------------------------------
+# Usage errors are messages, not tracebacks (issue #65)
+#
+# A missing input, a --bands that does not divide --num-perm, and a zero
+# --shard-size each raised from deep inside the run. For `build` that was
+# after the output directory existed, so the writer's exit path left a valid
+# manifest for a dataset of zero records behind a typo.
+# --------------------------------------------------------------------------
+
+
+def test_build_with_a_missing_input_creates_no_dataset(tmp_path, capsys):
+    out = tmp_path / "out"
+    missing = tmp_path / "nope.jsonl"
+
+    assert main(["build", str(missing), "-o", str(out)]) == 2
+
+    assert not out.exists()
+    err = capsys.readouterr().err
+    assert f"error: input not found: {missing}" in err
+    assert "Traceback" not in err
+
+
+@pytest.mark.parametrize("cmd", [["assess"], ["dedup"], ["extract"]])
+def test_other_commands_report_a_missing_input(tmp_path, cmd, capsys):
+    missing = tmp_path / "nope"
+
+    assert main([*cmd, str(missing)]) == 2
+    assert f"error: input not found: {missing}" in capsys.readouterr().err
+
+
+def test_a_directory_as_input_is_named_as_such(tmp_path, capsys):
+    out = tmp_path / "out"
+
+    assert main(["build", str(tmp_path), "-o", str(out)]) == 2
+
+    assert not out.exists()
+    assert "error: input is a directory" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("cmd", [["build", "-o", "OUT"], ["dedup"]])
+def test_bands_that_do_not_divide_num_perm_are_rejected_up_front(tmp_path, cmd, capsys):
+    src = write_input(tmp_path, [{"url": "u1", "text": PROSE}])
+    out = tmp_path / "out"
+    argv = [str(out) if a == "OUT" else a for a in cmd]
+
+    assert main([argv[0], src, *argv[1:], "--bands", "30"]) == 2
+
+    assert not out.exists()
+    assert "error: --bands (30) must divide --num-perm (128)" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "flag",
+    [
+        ["--shard-size", "0"],
+        ["--num-perm", "0"],
+        ["--bands", "0"],
+        ["--threshold", "0"],
+        ["--threshold", "1.5"],
+        ["--threshold", "-1"],
+    ],
+)
+def test_out_of_range_build_flags_are_rejected_by_argparse(tmp_path, flag, capsys):
+    src = write_input(tmp_path, [{"url": "u1", "text": PROSE}])
+    out = tmp_path / "out"
+
+    with pytest.raises(SystemExit) as exc:
+        main(["build", src, "-o", str(out), *flag])
+
+    assert exc.value.code == 2
+    assert not out.exists()
+    assert flag[0] in capsys.readouterr().err
+
+
+def test_boundary_values_that_are_valid_still_run(tmp_path):
+    """threshold 1.0, one band, and one record per shard are all legitimate."""
+    src = write_input(tmp_path, [{"url": "u1", "text": PROSE}])
+    out = tmp_path / "out"
+
+    argv = ["build", src, "-o", str(out), "--threshold", "1", "--bands", "1", "--shard-size", "1"]
+    assert main(argv) == 0
+    assert json.loads((out / "manifest.json").read_text())["total_records"] == 1

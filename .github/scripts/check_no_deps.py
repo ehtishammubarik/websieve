@@ -1,4 +1,6 @@
-import ast, pathlib, sys
+import ast
+import pathlib
+import sys
 
 stdlib = sys.stdlib_module_names
 violations, guarded = [], []
@@ -6,9 +8,13 @@ violations, guarded = [], []
 for path in sorted(pathlib.Path("websieve").rglob("*.py")):
     tree = ast.parse(path.read_text())
     # Module-level imports are direct children of the module body.
-    toplevel = {id(n) for n in ast.walk(tree)
-                if isinstance(n, ast.Module)
-                for stmt in n.body for n in [stmt]}
+    toplevel = {
+        id(n)
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Module)
+        for stmt in n.body
+        for n in [stmt]
+    }
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             mods = [a.name.split(".")[0] for a in node.names]

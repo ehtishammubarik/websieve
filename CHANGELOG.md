@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`build --dataset-card` writes a HuggingFace dataset card** ([#13], [#71]).
+  `README.md` is written beside the shards with YAML frontmatter and the counts
+  the run produced: kept and read totals, drops by stage, malformed lines, the
+  quality rule histogram, the shard layout and the build settings. What the
+  tool cannot know (licence, crawl dates, sources) is a `TODO(human)`
+  placeholder, never a guess, and the Known limitations section is always
+  present: switching a stage off adds a line to it and nothing removes one. An
+  existing `README.md` is kept, with a warning that it may describe an earlier
+  build. Opt-in; without the flag `build` writes what it wrote before. The
+  frontmatter parses with `huggingface_hub` but has not been validated by the
+  Hub itself.
+
 ### Fixed
 
 - **A record with a wrongly typed field no longer kills the run** ([#62], [#63]).
@@ -140,6 +154,7 @@ the ROADMAP false. See the [0.2 milestone](https://github.com/ehtishammubarik/we
 [#38]: https://github.com/ehtishammubarik/websieve/pull/38
 [#39]: https://github.com/ehtishammubarik/websieve/pull/39
 [#40]: https://github.com/ehtishammubarik/websieve/pull/40
+[#13]: https://github.com/ehtishammubarik/websieve/issues/13
 [#62]: https://github.com/ehtishammubarik/websieve/issues/62
 [#63]: https://github.com/ehtishammubarik/websieve/pull/63
 [#65]: https://github.com/ehtishammubarik/websieve/issues/65
@@ -148,6 +163,7 @@ the ROADMAP false. See the [0.2 milestone](https://github.com/ehtishammubarik/we
 [#68]: https://github.com/ehtishammubarik/websieve/pull/68
 [#69]: https://github.com/ehtishammubarik/websieve/issues/69
 [#70]: https://github.com/ehtishammubarik/websieve/pull/70
+[#71]: https://github.com/ehtishammubarik/websieve/pull/71
 
 ## [0.1.1] - 2026-07-28
 

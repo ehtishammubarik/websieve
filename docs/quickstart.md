@@ -111,6 +111,8 @@ silently giving you a shorter dataset than you think you have.
 
 ## Next
 
+- Publishing: add `--dataset-card` to write `dataset/README.md` as a HuggingFace dataset card, with
+  placeholders for what only you know (licence, crawl dates, sources)
 - Real crawler: `scrapy crawl spider -o - -t jsonlines | websieve build - -o dataset/`
 - Thresholds are wrong for your corpus: [`tuning.md`](tuning.md)
 - Swap a stage: [`extending.md`](extending.md)

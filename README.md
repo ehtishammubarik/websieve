@@ -138,6 +138,17 @@ For RAG output, chunk only after quality filtering and deduplication:
 websieve build crawl.jsonl -o dataset/ --chunk 512 --chunk-overlap 64
 ```
 
+To publish the result, ask for a dataset card:
+
+```bash
+websieve build crawl.jsonl -o dataset/ --dataset-card
+```
+
+This writes `dataset/README.md` in the HuggingFace dataset-card format, filled from the counts the
+run produced. The licence, crawl dates and sources are marked `TODO(human)` because the tool cannot
+know them and will not guess. The Known limitations section (no PII removal, no licence detection)
+is always written and cannot be switched off. An existing `README.md` is never overwritten.
+
 Chunks prefer heading, paragraph, and sentence boundaries, preserve Markdown code fences and
 tables intact, and carry the original `doc_id`, a zero-based `chunk_index`, and `heading_path` for
 citation. Oversized fenced blocks and tables are emitted intact rather than silently split.
@@ -159,6 +170,7 @@ dataset/
   shard-00001.jsonl.gz
   manifest.json     every shard, its record count, its size
   stats.json        what was dropped, and by which rule
+  README.md         dataset card, only with --dataset-card
 ```
 
 ```

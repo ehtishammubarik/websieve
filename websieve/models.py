@@ -71,7 +71,26 @@ class Document:
         if not isinstance(d, dict):
             raise TypeError(f"expected a JSON object, got {type(d).__name__}")
         known = set(cls.__dataclass_fields__)
-        return cls(**{k: v for k, v in d.items() if k in known})
+        kwargs = {k: v for k, v in d.items() if k in known}
+        # An object can still carry the wrong type in a field every stage
+        # touches. Left alone it surfaces as AttributeError or TypeError from
+        # inside hashing, extraction or normalization, which names neither the
+        # field nor the line and, being uncaught, ends the run. Only these
+        # three are checked because only these three are operated on; the rest
+        # are carried through as given. See #62.
+        if "url" in kwargs and not isinstance(kwargs["url"], str):
+            raise TypeError(f"field 'url' must be a string, got {type(kwargs['url']).__name__}")
+        for name in ("text", "html"):
+            value = kwargs.get(name)
+            if value is not None and not isinstance(value, str):
+                raise TypeError(
+                    f"field {name!r} must be a string or null, got {type(value).__name__}"
+                )
+        # A crawler writes null for a field it did not fill. That is absence,
+        # not a defect, and `text` is typed as str everywhere downstream.
+        if kwargs.get("text") is None:
+            kwargs.pop("text", None)
+        return cls(**kwargs)
 
     @classmethod
     def from_json(cls, line: str) -> Document:

@@ -599,3 +599,72 @@ def test_strict_fails_on_a_non_object_line(tmp_path):
 
     assert main(["build", str(src), "-o", str(out), "--no-compress", "--strict"]) == 1
     assert (out / "stats.json").exists()
+
+
+# --------------------------------------------------------------------------
+# Objects with wrongly typed fields (issue #62)
+#
+# The #28 guard stops at "is it an object". An object whose url, text or html
+# is a number or a list passed it and then raised from inside hashing,
+# normalization or extraction, uncaught, which ended the run exactly as the
+# non-object lines used to.
+# --------------------------------------------------------------------------
+
+WRONG_TYPE_RECORDS = [
+    ({"url": 5, "text": PROSE}, "field 'url' must be a string, got int"),
+    ({"url": None, "text": PROSE}, "field 'url' must be a string, got NoneType"),
+    ({"url": "u2", "text": 7}, "field 'text' must be a string or null, got int"),
+    ({"url": "u2", "text": ["a", "b"]}, "field 'text' must be a string or null, got list"),
+    ({"url": "u2", "html": 5}, "field 'html' must be a string or null, got int"),
+    ({"url": "u2", "html": {"body": "x"}}, "field 'html' must be a string or null, got dict"),
+]
+
+
+@pytest.mark.parametrize(("bad", "message"), WRONG_TYPE_RECORDS)
+def test_a_wrongly_typed_record_is_counted_as_malformed_not_fatal(tmp_path, bad, message, capsys):
+    src = write_input(tmp_path, [{"url": "u1", "text": PROSE}, bad])
+    out = tmp_path / "out"
+
+    assert main(["build", src, "-o", str(out), "--no-compress"]) == 0
+
+    stats = json.loads((out / "stats.json").read_text())["stats"]
+    assert stats["kept"] == 1
+    assert stats["malformed"] == 1
+    assert stats["seen"] == stats["kept"] + stats["dropped"] + stats["malformed"]
+    assert f"warning: skipping line 2: {message}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("bad", "message"), WRONG_TYPE_RECORDS)
+@pytest.mark.parametrize("cmd", ["assess", "dedup"])
+def test_assess_and_dedup_survive_a_wrongly_typed_record(tmp_path, cmd, bad, message, capsys):
+    src = write_input(tmp_path, [{"url": "u1", "text": PROSE}, bad])
+
+    assert main([cmd, src]) == 0
+    assert message in capsys.readouterr().err
+
+
+def test_strict_fails_on_a_wrongly_typed_record(tmp_path):
+    src = write_input(tmp_path, [{"url": "u1", "text": PROSE}, {"url": "u2", "text": 7}])
+
+    assert main(["build", src, "-o", str(tmp_path / "out"), "--strict"]) == 1
+
+
+def test_null_text_and_html_are_absence_not_malformed(tmp_path):
+    """A crawler writes null for a field it did not fill; that must keep loading."""
+    html = f"<html><body><article><p>{PROSE}</p></article></body></html>"
+    src = write_input(
+        tmp_path,
+        [
+            {"url": "u1", "text": None, "html": html},
+            {"url": "u2", "text": PROSE + " Second.", "html": None},
+            {"url": "u3", "text": None, "html": None},
+        ],
+    )
+    out = tmp_path / "out"
+
+    assert main(["build", src, "-o", str(out), "--no-compress", "--no-dedup"]) == 0
+
+    stats = json.loads((out / "stats.json").read_text())["stats"]
+    assert stats["malformed"] == 0
+    assert stats["kept"] == 2
+    assert stats["dropped_by_stage"]["empty"] == 1

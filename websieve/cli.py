@@ -36,7 +36,42 @@ if TYPE_CHECKING:
 
 
 def _open_input(path: str) -> TextIO:
-    return sys.stdin if path == "-" else open(path, encoding="utf-8")
+    """Open the input so that a mis-encoded line can be skipped, not fatal.
+
+    Strict decoding raises from the file iterator, which is outside anything
+    that knows what a line is: one bad byte ended the run with a traceback
+    naming a buffer offset, and `build` left a manifest for the part already
+    written. `surrogateescape` defers the failure so `_decoded` can attribute
+    it to a line. See #67.
+    """
+    if path != "-":
+        return open(path, encoding="utf-8", errors="surrogateescape")
+    # Only the error handler changes; the encoding stays whatever the
+    # environment chose. A replaced stdin (a StringIO in a test or an embedding
+    # caller) is already decoded and has nothing to reconfigure.
+    reconfigure = getattr(sys.stdin, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(errors="surrogateescape")
+    return sys.stdin
+
+
+def _decoded(line: str) -> str:
+    """Return the line unchanged, or raise naming the byte that is not UTF-8.
+
+    The escaped bytes cannot be left in: they parse as JSON, survive into
+    `text`, and then raise from hashing several stages later. Replacing them
+    would be worse, because the dataset would hold text the crawler never
+    produced and nothing would say so.
+    """
+    try:
+        line.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        # surrogateescape maps an undecodable byte 0xNN to U+DCNN.
+        byte = ord(line[exc.start]) & 0xFF
+        raise UnicodeError(
+            f"not valid UTF-8: byte 0x{byte:02x} at character {exc.start + 1}"
+        ) from None
+    return line
 
 
 def _read_docs(
@@ -51,8 +86,8 @@ def _read_docs(
             if not line:
                 continue
             try:
-                yield Document.from_dict(json.loads(line))
-            except (json.JSONDecodeError, TypeError) as exc:
+                yield Document.from_dict(json.loads(_decoded(line)))
+            except (json.JSONDecodeError, TypeError, UnicodeError) as exc:
                 if stats is not None:
                     stats.seen += 1
                     stats.malformed += 1

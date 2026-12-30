@@ -78,7 +78,7 @@ that most affect whether this survives contact with production work.
 | [Resumable runs](https://github.com/ehtishammubarik/websieve/issues/2) | A crash 8 hours into a 12-hour job currently means starting over |
 | [Persistent dedup index](https://github.com/ehtishammubarik/websieve/issues/5) | Deduplicate a second crawl against the first instead of re-reading both |
 | [`websieve report`](https://github.com/ehtishammubarik/websieve/issues/12) | An HTML corpus report you can hand to someone who will not read `stats.json` |
-| [Dataset card](https://github.com/ehtishammubarik/websieve/issues/13) | Publishing a dataset without one is how provenance gets lost |
+| [Dataset card](https://github.com/ehtishammubarik/websieve/issues/13) | Publishing a dataset without one is how provenance gets lost. `build --dataset-card` shipped opt-in ([#71]); still open until the frontmatter is validated on the Hub and the default is decided |
 | [Official Docker image](https://github.com/ehtishammubarik/websieve/issues/14) | Trying it should take 30 seconds |
 | [Worked example end to end](https://github.com/ehtishammubarik/websieve/issues/9) | Crawler to corpus, with real numbers |
 
@@ -168,4 +168,5 @@ build it twice.
 [#41]: https://github.com/ehtishammubarik/websieve/pull/41
 [#63]: https://github.com/ehtishammubarik/websieve/pull/63
 [#68]: https://github.com/ehtishammubarik/websieve/pull/68
+[#71]: https://github.com/ehtishammubarik/websieve/pull/71
 [#44]: https://github.com/ehtishammubarik/websieve/issues/44

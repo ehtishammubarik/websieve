@@ -63,8 +63,8 @@ third-party imports, so this is enforced rather than hoped for.
 
 ```bash
 pytest
-ruff check websieve tests
-ruff format websieve tests
+ruff check websieve tests .github/scripts
+ruff format websieve tests .github/scripts
 python .github/scripts/check_no_deps.py
 ```
 

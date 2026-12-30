@@ -30,8 +30,8 @@ acquires a dependency, so this is enforced rather than aspirational.
 
 ```bash
 pytest                              # 107 tests, must all pass
-ruff check websieve tests
-ruff format --check websieve tests
+ruff check websieve tests .github/scripts
+ruff format --check websieve tests .github/scripts
 ```
 
 ## Conventions that are not obvious from the code

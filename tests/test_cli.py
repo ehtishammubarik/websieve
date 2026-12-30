@@ -1,6 +1,7 @@
 import importlib.metadata
 import io
 import json
+import os
 import subprocess
 import sys
 
@@ -752,3 +753,97 @@ def test_boundary_values_that_are_valid_still_run(tmp_path):
     argv = ["build", src, "-o", str(out), "--threshold", "1", "--bands", "1", "--shard-size", "1"]
     assert main(argv) == 0
     assert json.loads((out / "manifest.json").read_text())["total_records"] == 1
+
+
+# --------------------------------------------------------------------------
+# Lines that are not valid UTF-8 (issue #67)
+#
+# Strict decoding raised from the file iterator, outside the try that counts a
+# bad line, so one mis-encoded page ended the run with a traceback and build
+# left a manifest for the part already written.
+# --------------------------------------------------------------------------
+
+
+def write_with_a_latin1_line(tmp_path):
+    """Three records; the second holds a Latin-1 e-acute, which is not UTF-8."""
+    good = [json.dumps({"url": u, "text": PROSE + f" {u}."}).encode() for u in ("u1", "u3")]
+    bad = b'{"url": "u2", "text": "caf\xe9 ' + PROSE.encode() + b'"}'
+    p = tmp_path / "in.jsonl"
+    p.write_bytes(good[0] + b"\n" + bad + b"\n" + good[1] + b"\n")
+    return str(p)
+
+
+def test_an_undecodable_line_is_counted_as_malformed_not_fatal(tmp_path, capsys):
+    src = write_with_a_latin1_line(tmp_path)
+    out = tmp_path / "out"
+
+    assert main(["build", src, "-o", str(out), "--no-compress", "--no-dedup"]) == 0
+
+    stats = json.loads((out / "stats.json").read_text())["stats"]
+    assert stats["kept"] == 2
+    assert stats["malformed"] == 1
+    assert stats["seen"] == stats["kept"] + stats["dropped"] + stats["malformed"]
+    err = capsys.readouterr().err
+    assert "warning: skipping line 2: not valid UTF-8: byte 0xe9 at character 27" in err
+
+
+def test_the_record_after_an_undecodable_line_is_still_written(tmp_path):
+    src = write_with_a_latin1_line(tmp_path)
+    out = tmp_path / "out"
+
+    main(["build", src, "-o", str(out), "--no-compress", "--no-dedup"])
+
+    urls = [
+        json.loads(line)["url"]
+        for line in (out / "shard-00000.jsonl").read_text().split("\n")
+        if line
+    ]
+    assert urls == ["u1", "u3"]
+
+
+@pytest.mark.parametrize("cmd", ["assess", "dedup"])
+def test_assess_and_dedup_survive_an_undecodable_line(tmp_path, cmd, capsys):
+    src = write_with_a_latin1_line(tmp_path)
+
+    assert main([cmd, src]) == 0
+    assert "skipping line 2: not valid UTF-8" in capsys.readouterr().err
+
+
+def test_strict_fails_on_an_undecodable_line(tmp_path):
+    src = write_with_a_latin1_line(tmp_path)
+    out = tmp_path / "out"
+
+    assert main(["build", src, "-o", str(out), "--strict"]) == 1
+    assert (out / "stats.json").exists()
+
+
+def test_an_undecodable_line_on_stdin_is_counted_too(tmp_path):
+    src = write_with_a_latin1_line(tmp_path)
+    out = tmp_path / "ds"
+    with open(src, "rb") as fh:
+        r = subprocess.run(
+            [sys.executable, "-m", "websieve.cli", "build", "-", "-o", str(out), "--no-dedup"],
+            stdin=fh,
+            capture_output=True,
+            env={**os.environ, "PYTHONUTF8": "1"},
+        )
+
+    assert r.returncode == 0
+    assert b"skipping line 2: not valid UTF-8" in r.stderr
+    assert json.loads((out / "stats.json").read_text())["stats"]["malformed"] == 1
+
+
+def test_valid_non_ascii_text_is_untouched(tmp_path):
+    """The check must reject bytes that are not UTF-8, never text that is."""
+    text = PROSE + " Zürich, 東京, Kraków and an emoji 🙂 are all valid UTF-8."
+    p = tmp_path / "in.jsonl"
+    p.write_text(
+        json.dumps({"url": "u1", "text": text}, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    out = tmp_path / "out"
+
+    assert main(["build", str(p), "-o", str(out), "--no-compress", "--no-quality"]) == 0
+
+    record = json.loads((out / "shard-00000.jsonl").read_text(encoding="utf-8"))
+    assert "Zürich, 東京, Kraków" in record["text"] and "🙂" in record["text"]
+    assert json.loads((out / "stats.json").read_text())["stats"]["malformed"] == 0

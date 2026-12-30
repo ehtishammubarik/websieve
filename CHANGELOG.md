@@ -23,6 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--bands` that does not divide `--num-perm` and a zero `--shard-size` raised
   from inside the run the same way. All are now refused before anything is
   created, with exit code 2. `--threshold` must be in (0, 1].
+- **A line that is not valid UTF-8 is counted as malformed instead of ending
+  the run** ([#67], [#68]). The input was decoded strictly, so one mis-encoded
+  page raised `UnicodeDecodeError` from the file iterator, outside the code that
+  counts a bad line. `build`, `assess` and `dedup` died with a traceback naming
+  a buffer offset, and `build` left a `manifest.json` for the part already
+  written with no `stats.json` beside it. Such a line is now warned about with
+  its line number and the offending byte, counted in `malformed`, and skipped,
+  so `--strict` and `--max-malformed` apply to it. The bytes are not replaced
+  or guessed at: nothing enters the dataset that the crawler did not produce.
 
 ## [0.1.2] - 2026-08-30
 
@@ -128,6 +137,8 @@ the ROADMAP false. See the [0.2 milestone](https://github.com/ehtishammubarik/we
 [#63]: https://github.com/ehtishammubarik/websieve/pull/63
 [#65]: https://github.com/ehtishammubarik/websieve/issues/65
 [#66]: https://github.com/ehtishammubarik/websieve/pull/66
+[#67]: https://github.com/ehtishammubarik/websieve/issues/67
+[#68]: https://github.com/ehtishammubarik/websieve/pull/68
 
 ## [0.1.1] - 2026-07-28
 

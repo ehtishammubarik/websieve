@@ -17,6 +17,7 @@ from __future__ import annotations
 import gzip
 import json
 import os
+import re
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -157,6 +158,34 @@ def read_shards(out_dir: str | os.PathLike) -> Iterable[dict[str, Any]]:
                 line = line.strip()
                 if line:
                     yield json.loads(line)
+
+
+def unlisted_shards(
+    out_dir: str | os.PathLike, manifest: dict[str, Any], *, prefix: str = "shard"
+) -> list[str]:
+    """Shard files in the directory that the manifest does not list.
+
+    A rebuild into a directory holding a larger build overwrites the low
+    numbered shards and leaves the rest, and a rebuild in another format leaves
+    all of them. The manifest is correct either way, so `read_shards` is safe,
+    but a glob over the directory reads two builds as one, and the dataset
+    card declares exactly such a glob. Reported rather than removed: deleting
+    files from a directory the caller named is not this function's decision.
+    See #76.
+
+    Only names this package's writers produce are matched, so a README, a
+    checkpoint or someone's `shard-notes.txt` is never reported.
+    """
+    listed = {shard["path"] for shard in manifest.get("shards", [])}
+    ours = re.compile(rf"{re.escape(prefix)}-\d{{5,}}\.(?:jsonl|jsonl\.gz|parquet)")
+    out_dir = Path(out_dir)
+    if not out_dir.is_dir():
+        return []
+    return sorted(
+        entry.name
+        for entry in out_dir.iterdir()
+        if ours.fullmatch(entry.name) and entry.name not in listed and entry.is_file()
+    )
 
 
 class ParquetShardWriter:

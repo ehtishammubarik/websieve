@@ -70,6 +70,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   running through a file raised `NotADirectoryError`. Both are now refused up
   front with exit code 2 and a message naming the path, the same as a missing
   input ([#65]). The file is left untouched.
+- **`build` warns when shards from an earlier build are left in the output
+  directory** ([#76], [#77]). Rebuilding into a directory that held a larger
+  build overwrote the low numbered shards and left the rest, and a rebuild
+  with or without `--no-compress` left all of them, beside a manifest that
+  listed neither. `read_shards()` was unaffected; a `shard-*` glob, and the
+  `data_files` pattern in a generated dataset card, read both builds as one
+  dataset. The leftover files are now counted and named on stderr. Nothing is
+  deleted and the exit code is unchanged: whether to refuse or clean up is
+  still open in [#76]. `websieve.export.writers.unlisted_shards()` does the
+  same check for library callers.
 
 ## [0.1.2] - 2026-08-30
 
@@ -185,6 +195,8 @@ the ROADMAP false. See the [0.2 milestone](https://github.com/ehtishammubarik/we
 [#73]: https://github.com/ehtishammubarik/websieve/pull/73
 [#74]: https://github.com/ehtishammubarik/websieve/issues/74
 [#75]: https://github.com/ehtishammubarik/websieve/pull/75
+[#76]: https://github.com/ehtishammubarik/websieve/issues/76
+[#77]: https://github.com/ehtishammubarik/websieve/pull/77
 
 ## [0.1.1] - 2026-07-28
 

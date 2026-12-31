@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from websieve.export.writers import JsonlShardWriter, read_shards
+from websieve.export.writers import JsonlShardWriter, read_shards, unlisted_shards
 
 
 def records(n):
@@ -92,3 +92,69 @@ def test_nested_output_directory_is_created(tmp_path):
     with JsonlShardWriter(out) as w:
         w.write_all(records(2))
     assert (out / "manifest.json").exists()
+
+
+# --------------------------------------------------------------------------
+# Shards left behind by an earlier build (issue #76)
+# --------------------------------------------------------------------------
+
+
+def build(out, n, **kwargs):
+    with JsonlShardWriter(out, shard_size=2, **kwargs) as w:
+        w.write_all(records(n))
+        return w.close()
+
+
+def test_a_smaller_rebuild_leaves_shards_the_manifest_does_not_list(tmp_path):
+    build(tmp_path, 10)
+    manifest = build(tmp_path, 3)
+
+    assert [s["path"] for s in manifest["shards"]] == [
+        "shard-00000.jsonl.gz",
+        "shard-00001.jsonl.gz",
+    ]
+    assert unlisted_shards(tmp_path, manifest) == [
+        "shard-00002.jsonl.gz",
+        "shard-00003.jsonl.gz",
+        "shard-00004.jsonl.gz",
+    ]
+    # The reason it matters: the manifest reader is right, and a glob is not.
+    assert len(list(read_shards(tmp_path))) == 3
+    assert len(list(tmp_path.glob("shard-*.jsonl.gz"))) == 5
+
+
+def test_a_rebuild_in_another_format_leaves_every_old_shard(tmp_path):
+    build(tmp_path, 4)
+    manifest = build(tmp_path, 4, compress=False)
+
+    assert unlisted_shards(tmp_path, manifest) == ["shard-00000.jsonl.gz", "shard-00001.jsonl.gz"]
+
+
+def test_a_clean_build_and_a_full_overwrite_report_nothing(tmp_path):
+    assert unlisted_shards(tmp_path, build(tmp_path, 4)) == []
+    assert unlisted_shards(tmp_path, build(tmp_path, 4)) == []
+    assert unlisted_shards(tmp_path, build(tmp_path, 9)) == []
+
+
+def test_only_this_writers_own_file_names_are_reported(tmp_path):
+    """Reporting a README or a user's notes as a stale shard would teach
+    people to ignore the warning."""
+    manifest = build(tmp_path, 2)
+    for name in ("README.md", "shard-notes.txt", "shard-1.jsonl", "other-00007.jsonl.gz"):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+    (tmp_path / "shard-00009.jsonl").mkdir()
+
+    assert unlisted_shards(tmp_path, manifest) == []
+    assert unlisted_shards(tmp_path, manifest, prefix="other") == ["other-00007.jsonl.gz"]
+
+
+def test_nothing_is_deleted(tmp_path):
+    build(tmp_path, 10)
+    before = sorted(p.name for p in tmp_path.iterdir())
+    unlisted_shards(tmp_path, build(tmp_path, 3))
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
+
+
+def test_a_directory_that_does_not_exist_has_no_unlisted_shards(tmp_path):
+    assert unlisted_shards(tmp_path / "absent", {"shards": []}) == []

@@ -27,7 +27,7 @@ from .chunk import semantic_chunks
 from .clean.boilerplate import extract
 from .dedup.minhash import deduplicate
 from .export.card import render_dataset_card
-from .export.writers import JsonlShardWriter
+from .export.writers import JsonlShardWriter, unlisted_shards
 from .models import Document
 from .pipeline import Pipeline, PipelineConfig, prepare
 from .quality.heuristics import assess
@@ -258,6 +258,16 @@ def cmd_build(args: argparse.Namespace) -> int:
         f"in {manifest['shard_count']} shard(s) to {args.output}",
         file=sys.stderr,
     )
+    stale = unlisted_shards(args.output, manifest)
+    if stale:
+        shown = ", ".join(stale[:3]) + (", ..." if len(stale) > 3 else "")
+        print(
+            f"warning: {len(stale)} shard file(s) in {args.output} are not part of this "
+            f"build and are not in manifest.json: {shown}. They are from an earlier "
+            "build; anything that globs the directory will read them. Remove them, "
+            "or build into an empty directory.",
+            file=sys.stderr,
+        )
     if args.dataset_card:
         _write_dataset_card(args, stats.to_dict(), manifest)
     if args.strict and stats.malformed > 0:

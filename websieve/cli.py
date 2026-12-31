@@ -136,6 +136,8 @@ def _usage_error(args: argparse.Namespace) -> str | None:
     anything checking for the file rather than the exit code reads as a
     dataset. The flag checks are here for the other half of the same reason:
     the constructors that enforce them raise after that directory exists.
+    The output path is checked for a plainer reason: `-o` pointed at a file,
+    most often the input file, raised from inside `Path.mkdir`. See #74.
     """
     path = args.input
     if path != "-":
@@ -143,6 +145,17 @@ def _usage_error(args: argparse.Namespace) -> str | None:
             return f"input not found: {path}"
         if Path(path).is_dir():
             return f"input is a directory, expected a file: {path}"
+    output = getattr(args, "output", None)
+    if output is not None:
+        # mkdir(parents=True) raises on the first existing thing in the way
+        # that is not a directory. The nearest existing ancestor decides it;
+        # anything above that one is a directory by construction.
+        out = Path(output)
+        blocker = next((p for p in (out, *out.parents) if p.exists()), None)
+        if blocker is not None and not blocker.is_dir():
+            if blocker == out:
+                return f"output exists and is not a directory: {output}"
+            return f"output cannot be created, {blocker} is not a directory: {output}"
     num_perm, bands = getattr(args, "num_perm", None), getattr(args, "bands", None)
     if num_perm is not None and bands is not None and num_perm % bands != 0:
         return f"--bands ({bands}) must divide --num-perm ({num_perm})"

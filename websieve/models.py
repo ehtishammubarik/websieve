@@ -13,6 +13,33 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 
+def _unpaired_surrogate(value: Any) -> str | None:
+    """Return the first lone surrogate anywhere in a decoded JSON value.
+
+    `json.loads` accepts `"\\ud83d"` and returns a code point that is half of
+    a pair: not a character, and not encodable. Containers are walked because
+    `meta` is carried through untouched and reaches the writer, which encodes
+    it. Nothing here raises on a type it does not know, since a library caller
+    may put anything in `meta`.
+    """
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            return value[exc.start]
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            found = _unpaired_surrogate(key) or _unpaired_surrogate(item)
+            if found:
+                return found
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            found = _unpaired_surrogate(item)
+            if found:
+                return found
+    return None
+
+
 @dataclass(slots=True)
 class Document:
     """One crawled page, at whatever stage of processing it has reached.
@@ -85,6 +112,19 @@ class Document:
             if value is not None and not isinstance(value, str):
                 raise TypeError(
                     f"field {name!r} must be a string or null, got {type(value).__name__}"
+                )
+        # Text cut at a UTF-16 code unit boundary reaches here as a lone
+        # surrogate: valid JSON, ASCII on the wire, and unusable. Hashing it
+        # raises, and in a field no stage hashes it survives to the shard
+        # writer and raises there, after part of the dataset is on disk. It is
+        # refused rather than replaced, for the reason an undecodable byte is:
+        # U+FFFD would be text the crawler never produced. See #72.
+        for name, value in kwargs.items():
+            lone = _unpaired_surrogate(value)
+            if lone is not None:
+                raise UnicodeError(
+                    f"field {name!r} contains an unpaired surrogate (U+{ord(lone):04X}), "
+                    "which is not valid text"
                 )
         # A crawler writes null for a field it did not fill. That is absence,
         # not a defect, and `text` is typed as str everywhere downstream.

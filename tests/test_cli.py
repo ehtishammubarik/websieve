@@ -672,6 +672,86 @@ def test_null_text_and_html_are_absence_not_malformed(tmp_path):
 
 
 # --------------------------------------------------------------------------
+# Unpaired surrogate escapes (issue #72)
+#
+# `"\ud83d"` is ASCII and valid JSON, so the raw-line check from #67 passes it,
+# and json.loads hands back half of a surrogate pair. Hashing raised on it in
+# `text` and `url`; in `title` and `meta` it passed every stage and the shard
+# writer raised instead, with part of the dataset already on disk.
+# --------------------------------------------------------------------------
+
+
+def surrogate_line(field):
+    """One JSONL line, written by hand: json.dumps would escape it the same
+    way, but the point is the bytes a crawler puts on the wire."""
+    body = json.dumps(PROSE + " Second.")
+    return {
+        "text": '{"url": "u2", "text": "cut here \\ud83d"}',
+        "url": f'{{"url": "https://example.com/\\udc00", "text": {body}}}',
+        "title": f'{{"url": "u2", "title": "half \\ud83d", "text": {body}}}',
+        "meta": f'{{"url": "u2", "text": {body}, "meta": {{"tags": ["ok", "\\udfff"]}}}}',
+    }[field]
+
+
+def write_with_a_surrogate(tmp_path, field):
+    src = tmp_path / "surrogate.jsonl"
+    good = json.dumps({"url": "u1", "text": PROSE})
+    src.write_text(f"{good}\n{surrogate_line(field)}\n", encoding="ascii")
+    return str(src)
+
+
+SURROGATE_FIELDS = [("text", "D83D"), ("url", "DC00"), ("title", "D83D"), ("meta", "DFFF")]
+
+
+@pytest.mark.parametrize(("field", "code"), SURROGATE_FIELDS)
+def test_an_unpaired_surrogate_is_counted_as_malformed_not_fatal(tmp_path, field, code, capsys):
+    src = write_with_a_surrogate(tmp_path, field)
+    out = tmp_path / "out"
+
+    assert main(["build", src, "-o", str(out), "--no-compress"]) == 0
+
+    stats = json.loads((out / "stats.json").read_text())["stats"]
+    assert stats["kept"] == 1
+    assert stats["malformed"] == 1
+    assert stats["seen"] == stats["kept"] + stats["dropped"] + stats["malformed"]
+    assert (
+        f"warning: skipping line 2: field {field!r} contains an unpaired surrogate (U+{code})"
+        in capsys.readouterr().err
+    )
+
+
+@pytest.mark.parametrize(("field", "code"), SURROGATE_FIELDS)
+@pytest.mark.parametrize("cmd", ["assess", "dedup"])
+def test_assess_and_dedup_skip_an_unpaired_surrogate(tmp_path, cmd, field, code, capsys):
+    """assess used to score the record while build died on it; the two must
+    agree about the same file."""
+    assert main([cmd, write_with_a_surrogate(tmp_path, field)]) == 0
+    assert f"field {field!r} contains an unpaired surrogate" in capsys.readouterr().err
+
+
+def test_strict_fails_on_an_unpaired_surrogate(tmp_path):
+    src = write_with_a_surrogate(tmp_path, "text")
+
+    assert main(["build", src, "-o", str(tmp_path / "out"), "--strict"]) == 1
+
+
+def test_a_paired_surrogate_escape_is_one_character_and_is_kept(tmp_path):
+    """The check must not catch the escape for a real character: a high and a
+    low surrogate escape together are how an ASCII-only encoder writes U+1F600."""
+    src = tmp_path / "paired.jsonl"
+    body = '"\\ud83d\\ude00 ' + json.dumps(PROSE)[1:]
+    src.write_text(f'{{"url": "u1", "text": {body}}}\n', encoding="ascii")
+    out = tmp_path / "out"
+
+    assert main(["build", src.as_posix(), "-o", str(out), "--no-compress"]) == 0
+
+    stats = json.loads((out / "stats.json").read_text())["stats"]
+    assert (stats["kept"], stats["malformed"]) == (1, 0)
+    (record,) = [json.loads(line) for line in (out / "shard-00000.jsonl").open(encoding="utf-8")]
+    assert record["text"].startswith("\U0001f600 Kubernetes")
+
+
+# --------------------------------------------------------------------------
 # Usage errors are messages, not tracebacks (issue #65)
 #
 # A missing input, a --bands that does not divide --num-perm, and a zero

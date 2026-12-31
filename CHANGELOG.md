@@ -64,6 +64,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   number and field, counted in `malformed`, and skipped. It is not replaced
   with U+FFFD. A correctly paired escape still loads as the character it
   encodes.
+- **An output path that is a file is an error message, not a traceback**
+  ([#74], [#75]). `build -o` pointed at a file, most often the input file by
+  mistake, raised `FileExistsError` from inside `Path.mkdir`, and a path
+  running through a file raised `NotADirectoryError`. Both are now refused up
+  front with exit code 2 and a message naming the path, the same as a missing
+  input ([#65]). The file is left untouched.
 
 ## [0.1.2] - 2026-08-30
 
@@ -177,6 +183,8 @@ the ROADMAP false. See the [0.2 milestone](https://github.com/ehtishammubarik/we
 [#71]: https://github.com/ehtishammubarik/websieve/pull/71
 [#72]: https://github.com/ehtishammubarik/websieve/issues/72
 [#73]: https://github.com/ehtishammubarik/websieve/pull/73
+[#74]: https://github.com/ehtishammubarik/websieve/issues/74
+[#75]: https://github.com/ehtishammubarik/websieve/pull/75
 
 ## [0.1.1] - 2026-07-28
 

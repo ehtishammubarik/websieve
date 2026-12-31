@@ -836,6 +836,63 @@ def test_boundary_values_that_are_valid_still_run(tmp_path):
 
 
 # --------------------------------------------------------------------------
+# An output path that is a file (issue #74)
+#
+# #65 covered the input path. `-o` pointed at a file, most often the input
+# itself, still raised FileExistsError from inside Path.mkdir.
+# --------------------------------------------------------------------------
+
+
+def test_output_that_is_the_input_file_is_refused_and_left_alone(tmp_path, capsys):
+    src = write_input(tmp_path, [{"url": "u1", "text": PROSE}])
+    before = (tmp_path / "in.jsonl").read_bytes()
+
+    assert main(["build", src, "-o", src]) == 2
+
+    err = capsys.readouterr().err
+    assert f"error: output exists and is not a directory: {src}" in err
+    assert "Traceback" not in err
+    assert (tmp_path / "in.jsonl").read_bytes() == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["in.jsonl"]
+
+
+def test_output_below_a_file_names_the_file_in_the_way(tmp_path, capsys):
+    src = write_input(tmp_path, [{"url": "u1", "text": PROSE}])
+    notes = tmp_path / "notes.txt"
+    notes.write_text("not a directory", encoding="utf-8")
+    out = notes / "deep" / "ds"
+
+    assert main(["build", src, "-o", str(out)]) == 2
+
+    err = capsys.readouterr().err
+    assert f"error: output cannot be created, {notes} is not a directory: {out}" in err
+    assert notes.read_text(encoding="utf-8") == "not a directory"
+
+
+def test_new_nested_and_existing_output_directories_still_work(tmp_path):
+    """The check must only refuse a file. Rebuilding into a directory that is
+    already there, and creating several levels at once, are both normal."""
+    src = write_input(tmp_path, [{"url": "u1", "text": PROSE}])
+    nested = tmp_path / "a" / "b" / "ds"
+
+    assert main(["build", src, "-o", str(nested)]) == 0
+    assert main(["build", src, "-o", str(nested)]) == 0
+    assert json.loads((nested / "manifest.json").read_text())["total_records"] == 1
+
+
+def test_a_relative_output_path_is_checked_too(tmp_path, monkeypatch, capsys):
+    """Path("ds").parents stops at ".", which exists; a bare name must not be
+    mistaken for a blocked path, and a bare file name must still be caught."""
+    src = write_input(tmp_path, [{"url": "u1", "text": PROSE}])
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["build", src, "-o", "in.jsonl"]) == 2
+    assert "error: output exists and is not a directory: in.jsonl" in capsys.readouterr().err
+    assert main(["build", src, "-o", "ds"]) == 0
+    assert (tmp_path / "ds" / "manifest.json").exists()
+
+
+# --------------------------------------------------------------------------
 # Lines that are not valid UTF-8 (issue #67)
 #
 # Strict decoding raised from the file iterator, outside the try that counts a

@@ -53,6 +53,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fail a file with nothing wrong in it. A leading mark is now ignored, for a
   file and for stdin alike. A U+FEFF on any later line is data and is still
   reported.
+- **An unpaired surrogate escape is counted as malformed instead of ending the
+  run** ([#72], [#73]). `"\ud83d"` with no second half is what a crawler emits
+  when text was cut at a UTF-16 code unit boundary. The line is ASCII and valid
+  JSON, so it passed the [#67] check, and then raised from hashing when it was
+  in `text` or `url`. In `title` or `meta` it passed every stage and the shard
+  writer raised instead, leaving a `manifest.json` with no `stats.json`.
+  `assess` scored the same record without complaint, so the two commands
+  disagreed about one file. Such a record is now warned about with its line
+  number and field, counted in `malformed`, and skipped. It is not replaced
+  with U+FFFD. A correctly paired escape still loads as the character it
+  encodes.
 
 ## [0.1.2] - 2026-08-30
 
@@ -164,6 +175,8 @@ the ROADMAP false. See the [0.2 milestone](https://github.com/ehtishammubarik/we
 [#69]: https://github.com/ehtishammubarik/websieve/issues/69
 [#70]: https://github.com/ehtishammubarik/websieve/pull/70
 [#71]: https://github.com/ehtishammubarik/websieve/pull/71
+[#72]: https://github.com/ehtishammubarik/websieve/issues/72
+[#73]: https://github.com/ehtishammubarik/websieve/pull/73
 
 ## [0.1.1] - 2026-07-28
 

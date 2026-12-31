@@ -2,6 +2,7 @@
 
     websieve build   input.jsonl -o dataset/     full pipeline to sharded output
     websieve assess  input.jsonl                 quality report, drops nothing
+    websieve doctor  input.jsonl                 suggest thresholds on a sample
     websieve dedup   input.jsonl                 duplicate clusters only
     websieve extract page.html                   HTML to text, one file
 
@@ -30,6 +31,7 @@ from .export.card import render_dataset_card
 from .export.writers import JsonlShardWriter, unlisted_shards
 from .models import Document
 from .pipeline import Pipeline, PipelineConfig, prepare
+from .quality.doctor import diagnose
 from .quality.heuristics import assess
 
 if TYPE_CHECKING:
@@ -354,6 +356,33 @@ def cmd_assess(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_doctor(args: argparse.Namespace) -> int:
+    sample = _sample_docs(_read_docs(args.input), args.sample, random.Random(args.seed))
+    report = diagnose(prepare(doc).text for doc in sample)
+    if args.json:
+        print(json.dumps(report))
+        return 0
+
+    if not sample:
+        print("No documents sampled.")
+        return 0
+    print(f"Quality pass rate  {report['passed']}/{report['sampled']} ({report['keep_rate']:.1%})")
+    print("Suggested changes, one at a time. No settings changed.")
+    for row in report["rules"]:
+        label = f"{row['name']} {row['parameter']}={row['threshold']}"
+        dist = row["distribution"]
+        if dist is None:
+            print(f"{label}  not applicable to this sample")
+            continue
+        print(
+            f"{label}  {row['failed']}/{row['count']} failed, "
+            f"min/median/max {dist['min']}/{dist['median']}/{dist['max']}, "
+            f"suggest {row['suggested_threshold']} "
+            f"(+{row['recovered']} docs, {row['keep_rate_delta'] * 100:+.1f} pp)"
+        )
+    return 0
+
+
 def cmd_dedup(args: argparse.Namespace) -> int:
     pairs = [(d.url, prepare(d).text) for d in _read_docs(args.input)]
     dupes = 0
@@ -497,6 +526,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     a.set_defaults(func=cmd_assess)
     _add_version(a)
+
+    doctor = sub.add_parser("doctor", help="suggest quality thresholds without changing settings")
+    doctor.add_argument("input", help="JSONL file, or - for stdin")
+    doctor.add_argument(
+        "--sample",
+        type=_positive_int,
+        default=1000,
+        metavar="N",
+        help="sample up to N documents from the full stream (default 1000)",
+    )
+    doctor.add_argument("--seed", type=int, default=0, help="sampling seed (default 0)")
+    doctor.add_argument("--json", action="store_true", help="emit JSON instead of text")
+    doctor.set_defaults(func=cmd_doctor)
+    _add_version(doctor)
 
     d = sub.add_parser("dedup", help="report near-duplicate clusters")
     d.add_argument("input", help="JSONL file, or - for stdin")

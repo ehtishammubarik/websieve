@@ -301,6 +301,12 @@ Both writers emit `manifest.json`. `read_shards()` reads it rather than globbing
 a truncated or partially uploaded dataset raises an error instead of silently yielding fewer records
 than you think you have.
 
+The manifest is also the only complete description of a build. Rebuilding into a directory that
+holds a larger or differently compressed build leaves the old shard files in place: `read_shards()`
+ignores them, a `shard-*` glob does not. `build` warns and names them when that happens, and deletes
+nothing ([#76](https://github.com/ehtishammubarik/websieve/issues/76)). Build into an empty directory
+when the output will be globbed or uploaded.
+
 ## Tuning
 
 | Symptom | Change |

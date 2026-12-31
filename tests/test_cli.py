@@ -1062,3 +1062,42 @@ def test_a_file_that_is_only_a_bom_is_empty_not_malformed(tmp_path):
 
     assert main(["build", str(p), "-o", str(out), "--strict"]) == 0
     assert json.loads((out / "stats.json").read_text())["stats"]["seen"] == 0
+
+
+# --------------------------------------------------------------------------
+# Stale shards from an earlier build (issue #76)
+#
+# A rebuild into the same directory with fewer shards left the old high
+# numbered ones beside a manifest that no longer listed them, silently.
+# --------------------------------------------------------------------------
+
+
+def distinct_docs(n):
+    return [{"url": f"u{i}", "text": f"Document number {i} opens here. {PROSE}"} for i in range(n)]
+
+
+def test_build_warns_about_shards_left_by_a_larger_earlier_build(tmp_path, capsys):
+    out = tmp_path / "ds"
+    flags = ["-o", str(out), "--shard-size", "1", "--no-dedup"]
+    big = write_input(tmp_path, distinct_docs(5))
+    assert main(["build", big, *flags]) == 0
+    assert "not part of this build" not in capsys.readouterr().err
+
+    small = write_input(tmp_path, distinct_docs(1))
+    assert main(["build", small, *flags]) == 0
+
+    err = capsys.readouterr().err
+    assert f"warning: 4 shard file(s) in {out} are not part of this build" in err
+    assert "shard-00001.jsonl.gz, shard-00002.jsonl.gz, shard-00003.jsonl.gz, ..." in err
+    assert json.loads((out / "manifest.json").read_text())["shard_count"] == 1
+    assert len(list(out.glob("shard-*.jsonl.gz"))) == 5, "the warning must not delete anything"
+
+
+def test_build_into_the_same_directory_twice_does_not_warn(tmp_path, capsys):
+    src = write_input(tmp_path, distinct_docs(3))
+    out = tmp_path / "ds"
+
+    for _ in range(2):
+        assert main(["build", src, "-o", str(out), "--shard-size", "1", "--no-dedup"]) == 0
+
+    assert "not part of this build" not in capsys.readouterr().err

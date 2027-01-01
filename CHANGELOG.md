@@ -73,6 +73,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `json.loads`. A field nested more than 100 levels is now warned about with
   its line number and field, counted in `malformed`, and skipped. A record
   between 101 and about 480 levels used to build and no longer does.
+- **A range rule that fails at the top reports the upper bound** ([#80],
+  [#83]). `word_count`, `mean_word_length` and `char_count` always reported
+  their lower bound as the threshold, so a document dropped for being too long
+  was recorded as 100,001 words against a threshold of 50. Above the range the
+  result now carries the upper bound. A pass and a failure below the range
+  still carry the lower one, and which documents pass is unchanged.
 - **An output path that is a file is an error message, not a traceback**
   ([#74], [#75]). `build -o` pointed at a file, most often the input file by
   mistake, raised `FileExistsError` from inside `Path.mkdir`, and a path
@@ -207,7 +213,9 @@ the ROADMAP false. See the [0.2 milestone](https://github.com/ehtishammubarik/we
 [#76]: https://github.com/ehtishammubarik/websieve/issues/76
 [#77]: https://github.com/ehtishammubarik/websieve/pull/77
 [#79]: https://github.com/ehtishammubarik/websieve/issues/79
+[#80]: https://github.com/ehtishammubarik/websieve/issues/80
 [#82]: https://github.com/ehtishammubarik/websieve/pull/82
+[#83]: https://github.com/ehtishammubarik/websieve/pull/83
 
 ## [0.1.1] - 2026-07-28
 

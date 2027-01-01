@@ -64,6 +64,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   number and field, counted in `malformed`, and skipped. It is not replaced
   with U+FFFD. A correctly paired escape still loads as the character it
   encodes.
+- **A deeply nested record is counted as malformed instead of ending the run**
+  ([#79], [#82]). A record whose `meta` was nested a few hundred levels deep
+  raised `RecursionError`. On Python 3.11 and 3.12, between about 500 and 980
+  levels, it raised from `Document.to_dict` at the shard writer, after the
+  record had passed every stage, leaving a `manifest.json` with no
+  `stats.json`. Deeper still it raised from the check added in [#73] or from
+  `json.loads`. A field nested more than 100 levels is now warned about with
+  its line number and field, counted in `malformed`, and skipped. A record
+  between 101 and about 480 levels used to build and no longer does.
 - **An output path that is a file is an error message, not a traceback**
   ([#74], [#75]). `build -o` pointed at a file, most often the input file by
   mistake, raised `FileExistsError` from inside `Path.mkdir`, and a path
@@ -197,6 +206,8 @@ the ROADMAP false. See the [0.2 milestone](https://github.com/ehtishammubarik/we
 [#75]: https://github.com/ehtishammubarik/websieve/pull/75
 [#76]: https://github.com/ehtishammubarik/websieve/issues/76
 [#77]: https://github.com/ehtishammubarik/websieve/pull/77
+[#79]: https://github.com/ehtishammubarik/websieve/issues/79
+[#82]: https://github.com/ehtishammubarik/websieve/pull/82
 
 ## [0.1.1] - 2026-07-28
 

@@ -752,6 +752,95 @@ def test_a_paired_surrogate_escape_is_one_character_and_is_kept(tmp_path):
 
 
 # --------------------------------------------------------------------------
+# Deeply nested records (issue #79)
+#
+# Three different things raised RecursionError depending on the depth and the
+# interpreter, and none was caught. The worst was the middle range: on Python
+# 3.11 and 3.12 a record 500 to 980 levels deep loaded, passed every stage,
+# and raised from `to_dict` at the shard writer.
+# --------------------------------------------------------------------------
+
+
+def nested_line(depth, field="meta"):
+    """A record whose field holds `depth` containers, one inside the next.
+
+    Written by hand: json.dumps would hit the same limit these tests are about.
+    """
+    body = json.dumps(PROSE + " Second.")
+    value = "[" * depth + "]" * depth
+    return f'{{"url": "u2", "text": {body}, "{field}": {value}}}'
+
+
+def write_with_nesting(tmp_path, depth, field="meta"):
+    src = tmp_path / "nested.jsonl"
+    good = json.dumps({"url": "u1", "text": PROSE})
+    src.write_text(f"{good}\n{nested_line(depth, field)}\n", encoding="ascii")
+    return str(src)
+
+
+# 101 is the first depth refused. 600 is the range that reached the writer on
+# 3.11 and 3.12, 1_500 is where the field walk itself overflowed, and 100_000
+# is past what json.loads will decode on any supported interpreter.
+@pytest.mark.parametrize("depth", [101, 600, 1_500, 100_000])
+def test_a_deeply_nested_record_is_counted_as_malformed_not_fatal(tmp_path, depth, capsys):
+    src = write_with_nesting(tmp_path, depth)
+    out = tmp_path / "out"
+
+    assert main(["build", src, "-o", str(out), "--no-compress"]) == 0
+
+    stats = json.loads((out / "stats.json").read_text())["stats"]
+    assert stats["kept"] == 1
+    assert stats["malformed"] == 1
+    assert stats["seen"] == stats["kept"] + stats["dropped"] + stats["malformed"]
+    err = capsys.readouterr().err
+    assert "warning: skipping line 2: " in err
+    assert "nested" in err
+    assert "recursion" not in err.lower()
+
+
+def test_the_nesting_warning_names_the_field_and_the_bound(tmp_path, capsys):
+    src = write_with_nesting(tmp_path, 101, field="quality")
+
+    assert main(["assess", src]) == 0
+
+    assert (
+        "warning: skipping line 2: field 'quality' is nested more than 100 levels deep"
+        in capsys.readouterr().err
+    )
+
+
+@pytest.mark.parametrize("depth", [600, 100_000])
+@pytest.mark.parametrize("cmd", ["assess", "dedup"])
+def test_assess_and_dedup_skip_a_deeply_nested_record(tmp_path, cmd, depth, capsys):
+    assert main([cmd, write_with_nesting(tmp_path, depth)]) == 0
+    assert "warning: skipping line 2: " in capsys.readouterr().err
+
+
+def test_strict_fails_on_a_deeply_nested_record(tmp_path):
+    src = write_with_nesting(tmp_path, 600)
+
+    assert main(["build", src, "-o", str(tmp_path / "out"), "--strict"]) == 1
+
+
+def test_nesting_at_the_bound_is_kept_and_written_intact(tmp_path):
+    """The bound must not cost a record it does not need to: 100 levels loads,
+    and comes back out of the shard as it went in."""
+    src = write_with_nesting(tmp_path, 100)
+    out = tmp_path / "out"
+
+    assert main(["build", src, "-o", str(out), "--no-compress", "--no-dedup"]) == 0
+
+    stats = json.loads((out / "stats.json").read_text())["stats"]
+    assert stats["malformed"] == 0
+    records = [json.loads(line) for line in (out / "shard-00000.jsonl").open(encoding="utf-8")]
+    nested = next(r["meta"] for r in records if r["url"] == "u2")
+    levels = 0
+    while isinstance(nested, list) and nested:
+        nested, levels = nested[0], levels + 1
+    assert levels + 1 == 100
+
+
+# --------------------------------------------------------------------------
 # Usage errors are messages, not tracebacks (issue #65)
 #
 # A missing input, a --bands that does not divide --num-perm, and a zero

@@ -75,6 +75,21 @@ def _decoded(line: str) -> str:
     return line
 
 
+def _parsed(line: str) -> object:
+    """Parse one line, turning the decoder's own depth limit into a bad line.
+
+    Past a few thousand levels `json.loads` raises RecursionError before
+    `Document.from_dict` can apply its bound. RecursionError is not a
+    ValueError, so it went past the handler that counts a bad line and ended
+    the run. The message is replaced because the interpreter's one describes
+    its stack, not the record. See #79.
+    """
+    try:
+        return json.loads(line)
+    except RecursionError:
+        raise ValueError("nested too deeply to parse") from None
+
+
 def _read_docs(
     path: str,
     stats: PipelineStats | None = None,
@@ -93,8 +108,8 @@ def _read_docs(
             if not line:
                 continue
             try:
-                yield Document.from_dict(json.loads(_decoded(line)))
-            except (json.JSONDecodeError, TypeError, UnicodeError) as exc:
+                yield Document.from_dict(_parsed(_decoded(line)))
+            except (ValueError, TypeError) as exc:
                 if stats is not None:
                     stats.seen += 1
                     stats.malformed += 1

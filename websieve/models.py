@@ -12,8 +12,18 @@ import json
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+# Containers inside containers a record may hold. Not a recursion limit found
+# by trial: `dataclasses.asdict` gives out near 480 levels on Python 3.11 and
+# 3.12 and the JSON encoder and decoder each have their own ceiling, so the
+# bound is set far below all of them and far above anything a crawler writes.
+MAX_NESTING = 100
 
-def _unpaired_surrogate(value: Any) -> str | None:
+
+class _TooDeep(Exception):
+    """Raised by the field walk so `from_dict` can name the field."""
+
+
+def _unpaired_surrogate(value: Any, depth: int = 0) -> str | None:
     """Return the first lone surrogate anywhere in a decoded JSON value.
 
     `json.loads` accepts `"\\ud83d"` and returns a code point that is half of
@@ -21,20 +31,31 @@ def _unpaired_surrogate(value: Any) -> str | None:
     `meta` is carried through untouched and reaches the writer, which encodes
     it. Nothing here raises on a type it does not know, since a library caller
     may put anything in `meta`.
+
+    The walk is also where nesting is bounded, because it is the one place
+    every carried value is visited before a stage touches it. A record a few
+    hundred levels deep loaded, passed every stage, and then raised
+    RecursionError from `to_dict` at the shard writer, after part of the
+    dataset was on disk. See #79.
     """
     if isinstance(value, str):
         try:
             value.encode("utf-8")
         except UnicodeEncodeError as exc:
             return value[exc.start]
-    elif isinstance(value, dict):
+        return None
+    if not isinstance(value, (dict, list, tuple)):
+        return None
+    if depth >= MAX_NESTING:
+        raise _TooDeep
+    if isinstance(value, dict):
         for key, item in value.items():
-            found = _unpaired_surrogate(key) or _unpaired_surrogate(item)
+            found = _unpaired_surrogate(key, depth + 1) or _unpaired_surrogate(item, depth + 1)
             if found:
                 return found
-    elif isinstance(value, (list, tuple)):
+    else:
         for item in value:
-            found = _unpaired_surrogate(item)
+            found = _unpaired_surrogate(item, depth + 1)
             if found:
                 return found
     return None
@@ -120,7 +141,12 @@ class Document:
         # refused rather than replaced, for the reason an undecodable byte is:
         # U+FFFD would be text the crawler never produced. See #72.
         for name, value in kwargs.items():
-            lone = _unpaired_surrogate(value)
+            try:
+                lone = _unpaired_surrogate(value)
+            except _TooDeep:
+                raise ValueError(
+                    f"field {name!r} is nested more than {MAX_NESTING} levels deep"
+                ) from None
             if lone is not None:
                 raise UnicodeError(
                     f"field {name!r} contains an unpaired surrogate (U+{ord(lone):04X}), "

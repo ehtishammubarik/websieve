@@ -344,6 +344,69 @@ def test_dedup_command_reports_duplicates(tmp_path, capsys):
     assert "DUPLICATE_OF" in capsys.readouterr().out
 
 
+# `dedup` compared documents with no text (issue #81). Every one of them got
+# the same sentinel signature, so a crawl with failed extractions produced a
+# report full of pairs that share nothing, where `build` says "empty".
+EMPTY_DOCS = [
+    {"url": "e1", "text": ""},
+    {"url": "e2", "html": "<html><body></body></html>"},
+    {"url": "e3", "text": " \n\t "},
+]
+
+
+def test_dedup_does_not_pair_documents_that_have_no_text(tmp_path, capsys):
+    src = write_input(tmp_path, EMPTY_DOCS)
+
+    assert main(["dedup", src]) == 0
+
+    captured = capsys.readouterr()
+    assert "DUPLICATE_OF" not in captured.out
+    assert "3 documents, 0 near-duplicates" in captured.err
+    assert "3 had no text after extraction and were not compared" in captured.err
+
+
+def test_dedup_still_pairs_real_duplicates_around_empty_documents(tmp_path, capsys):
+    docs = [
+        EMPTY_DOCS[0],
+        {"url": "u1", "text": PROSE},
+        EMPTY_DOCS[1],
+        {"url": "u2", "text": PROSE},
+    ]
+    src = write_input(tmp_path, docs)
+
+    assert main(["dedup", src, "-v"]) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out.count("DUPLICATE_OF") == 1
+    assert "u2\tDUPLICATE_OF\tu1\t1.0000" in captured.out
+    assert "e1\tEMPTY" in captured.out and "e2\tEMPTY" in captured.out
+    assert "u1\tUNIQUE" in captured.out
+    assert "4 documents, 1 near-duplicates" in captured.err
+    assert "2 had no text" in captured.err
+
+
+def test_dedup_and_build_agree_on_which_documents_are_empty(tmp_path, capsys):
+    """The count `dedup` sets aside must be the count `build` calls empty."""
+    src = write_input(tmp_path, [*EMPTY_DOCS, {"url": "u1", "text": PROSE}])
+    out = tmp_path / "ds"
+
+    assert main(["build", src, "-o", str(out)]) == 0
+    capsys.readouterr()
+    assert main(["dedup", src]) == 0
+
+    stats = json.loads((out / "stats.json").read_text())["stats"]
+    assert stats["dropped_by_stage"]["empty"] == 3
+    assert "3 had no text" in capsys.readouterr().err
+
+
+def test_dedup_says_nothing_about_empty_documents_when_there_are_none(tmp_path, capsys):
+    src = write_input(tmp_path, [{"url": "u1", "text": PROSE}])
+
+    assert main(["dedup", src]) == 0
+
+    assert "no text" not in capsys.readouterr().err
+
+
 def test_extract_command_json_output(tmp_path, capsys):
     page = tmp_path / "p.html"
     page.write_text(f"<html><head><title>T</title></head><body><p>{PROSE}</p></body></html>")
@@ -749,6 +812,95 @@ def test_a_paired_surrogate_escape_is_one_character_and_is_kept(tmp_path):
     assert (stats["kept"], stats["malformed"]) == (1, 0)
     (record,) = [json.loads(line) for line in (out / "shard-00000.jsonl").open(encoding="utf-8")]
     assert record["text"].startswith("\U0001f600 Kubernetes")
+
+
+# --------------------------------------------------------------------------
+# Deeply nested records (issue #79)
+#
+# Three different things raised RecursionError depending on the depth and the
+# interpreter, and none was caught. The worst was the middle range: on Python
+# 3.11 and 3.12 a record 500 to 980 levels deep loaded, passed every stage,
+# and raised from `to_dict` at the shard writer.
+# --------------------------------------------------------------------------
+
+
+def nested_line(depth, field="meta"):
+    """A record whose field holds `depth` containers, one inside the next.
+
+    Written by hand: json.dumps would hit the same limit these tests are about.
+    """
+    body = json.dumps(PROSE + " Second.")
+    value = "[" * depth + "]" * depth
+    return f'{{"url": "u2", "text": {body}, "{field}": {value}}}'
+
+
+def write_with_nesting(tmp_path, depth, field="meta"):
+    src = tmp_path / "nested.jsonl"
+    good = json.dumps({"url": "u1", "text": PROSE})
+    src.write_text(f"{good}\n{nested_line(depth, field)}\n", encoding="ascii")
+    return str(src)
+
+
+# 101 is the first depth refused. 600 is the range that reached the writer on
+# 3.11 and 3.12, 1_500 is where the field walk itself overflowed, and 100_000
+# is past what json.loads will decode on any supported interpreter.
+@pytest.mark.parametrize("depth", [101, 600, 1_500, 100_000])
+def test_a_deeply_nested_record_is_counted_as_malformed_not_fatal(tmp_path, depth, capsys):
+    src = write_with_nesting(tmp_path, depth)
+    out = tmp_path / "out"
+
+    assert main(["build", src, "-o", str(out), "--no-compress"]) == 0
+
+    stats = json.loads((out / "stats.json").read_text())["stats"]
+    assert stats["kept"] == 1
+    assert stats["malformed"] == 1
+    assert stats["seen"] == stats["kept"] + stats["dropped"] + stats["malformed"]
+    err = capsys.readouterr().err
+    assert "warning: skipping line 2: " in err
+    assert "nested" in err
+    assert "recursion" not in err.lower()
+
+
+def test_the_nesting_warning_names_the_field_and_the_bound(tmp_path, capsys):
+    src = write_with_nesting(tmp_path, 101, field="quality")
+
+    assert main(["assess", src]) == 0
+
+    assert (
+        "warning: skipping line 2: field 'quality' is nested more than 100 levels deep"
+        in capsys.readouterr().err
+    )
+
+
+@pytest.mark.parametrize("depth", [600, 100_000])
+@pytest.mark.parametrize("cmd", ["assess", "dedup"])
+def test_assess_and_dedup_skip_a_deeply_nested_record(tmp_path, cmd, depth, capsys):
+    assert main([cmd, write_with_nesting(tmp_path, depth)]) == 0
+    assert "warning: skipping line 2: " in capsys.readouterr().err
+
+
+def test_strict_fails_on_a_deeply_nested_record(tmp_path):
+    src = write_with_nesting(tmp_path, 600)
+
+    assert main(["build", src, "-o", str(tmp_path / "out"), "--strict"]) == 1
+
+
+def test_nesting_at_the_bound_is_kept_and_written_intact(tmp_path):
+    """The bound must not cost a record it does not need to: 100 levels loads,
+    and comes back out of the shard as it went in."""
+    src = write_with_nesting(tmp_path, 100)
+    out = tmp_path / "out"
+
+    assert main(["build", src, "-o", str(out), "--no-compress", "--no-dedup"]) == 0
+
+    stats = json.loads((out / "stats.json").read_text())["stats"]
+    assert stats["malformed"] == 0
+    records = [json.loads(line) for line in (out / "shard-00000.jsonl").open(encoding="utf-8")]
+    nested = next(r["meta"] for r in records if r["url"] == "u2")
+    levels = 0
+    while isinstance(nested, list) and nested:
+        nested, levels = nested[0], levels + 1
+    assert levels + 1 == 100
 
 
 # --------------------------------------------------------------------------

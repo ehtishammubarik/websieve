@@ -63,6 +63,25 @@ def test_upper_bound_failure_cannot_be_fixed_by_lowering_the_floor(monkeypatch, 
     assert mean["keep_rate_delta"] == 0
 
 
+def test_long_words_stay_in_their_script_group_when_tuning_minimum(monkeypatch, capsys):
+    texts = [
+        " ".join([word] * 60) + "."
+        for word in ("extraordinary", "go", "example", "가나다라마바사아자차카타파하", "가")
+    ]
+    report = diagnose(monkeypatch, capsys, texts)
+    means = [r for r in report["rules"] if r["name"] == "mean_word_length"]
+    assert len(means) == 2
+    by_floor = {r["threshold"]: r for r in means}
+    for floor, count, proposal in [(3.0, 3, 2.0), (1.8, 2, 1.0)]:
+        row = by_floor[floor]
+        assert row["count"] == count
+        assert row["failed"] == 2
+        assert row["distribution"]["max"] > 10
+        assert row["suggested_threshold"] == proposal
+        assert row["recovered"] == 1
+        assert row["keep_rate_delta"] == 0.2
+
+
 def test_uses_the_conservative_observed_median_for_a_floor(monkeypatch, capsys):
     report = diagnose(monkeypatch, capsys, [prose(n) for n in (5, 15, 20, 25, 80)])
     count = next(r for r in report["rules"] if r["name"] == "word_count")

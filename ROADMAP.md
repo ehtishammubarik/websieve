@@ -65,6 +65,7 @@ Shipped, tested, and on PyPI.
 | **Wrongly typed fields warned, not fatal** | a non-string `url`, `text` or `html` is counted as malformed; `null` still means absent ([#63]) |
 | **Invalid UTF-8 warned, not fatal** | a mis-encoded line is counted as malformed with its line number and byte; nothing is replaced or guessed ([#68]) |
 | **Unpaired surrogates warned, not fatal** | a record holding half of a `\uD83D`-style escape pair is counted as malformed with its line number and field, in any field including `meta` ([#73]) |
+| **Deep nesting warned, not fatal** | a field nested more than 100 levels is counted as malformed with its line number and field, instead of raising `RecursionError` on read or at the shard writer ([#82]) |
 | **Fragmented short-body extraction** | dominant sidebars no longer suppress runs of short semantic paragraphs ([#39]) |
 | **Reproducible performance benchmark** | stage throughput, dedup accuracy, and peak RSS with pinned input and machine-readable results ([#38]) |
 | **Live build progress** | stderr-only seen, kept, keep-rate, and throughput counters for unknown-length streams ([#40]) |
@@ -172,4 +173,5 @@ build it twice.
 [#71]: https://github.com/ehtishammubarik/websieve/pull/71
 [#73]: https://github.com/ehtishammubarik/websieve/pull/73
 [#78]: https://github.com/ehtishammubarik/websieve/pull/78
+[#82]: https://github.com/ehtishammubarik/websieve/pull/82
 [#44]: https://github.com/ehtishammubarik/websieve/issues/44

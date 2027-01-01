@@ -77,6 +77,21 @@ def _decoded(line: str) -> str:
     return line
 
 
+def _parsed(line: str) -> object:
+    """Parse one line, turning the decoder's own depth limit into a bad line.
+
+    Past a few thousand levels `json.loads` raises RecursionError before
+    `Document.from_dict` can apply its bound. RecursionError is not a
+    ValueError, so it went past the handler that counts a bad line and ended
+    the run. The message is replaced because the interpreter's one describes
+    its stack, not the record. See #79.
+    """
+    try:
+        return json.loads(line)
+    except RecursionError:
+        raise ValueError("nested too deeply to parse") from None
+
+
 def _read_docs(
     path: str,
     stats: PipelineStats | None = None,
@@ -95,8 +110,8 @@ def _read_docs(
             if not line:
                 continue
             try:
-                yield Document.from_dict(json.loads(_decoded(line)))
-            except (json.JSONDecodeError, TypeError, UnicodeError) as exc:
+                yield Document.from_dict(_parsed(_decoded(line)))
+            except (ValueError, TypeError) as exc:
                 if stats is not None:
                     stats.seen += 1
                     stats.malformed += 1
@@ -384,7 +399,21 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def cmd_dedup(args: argparse.Namespace) -> int:
-    pairs = [(d.url, prepare(d).text) for d in _read_docs(args.input)]
+    pairs: list[tuple[str, str]] = []
+    empty = 0
+    for doc in _read_docs(args.input):
+        text = prepare(doc).text
+        if not text:
+            # Text with no shingles gets one fixed sentinel signature, so every
+            # empty document compared as identical to the first and the report
+            # listed failed extractions as near-duplicates at 1.0000. `build`
+            # drops these as empty before dedup sees them; the two commands
+            # must describe the same corpus the same way. See #81.
+            empty += 1
+            if args.verbose:
+                print(f"{doc.url}\tEMPTY")
+            continue
+        pairs.append((doc.url, text))
     dupes = 0
     for key, is_dup, matched, sim in deduplicate(
         pairs, threshold=args.threshold, num_perm=args.num_perm, bands=args.bands
@@ -395,9 +424,15 @@ def cmd_dedup(args: argparse.Namespace) -> int:
         elif args.verbose:
             print(f"{key}\tUNIQUE")
     print(
-        f"\n{len(pairs)} documents, {dupes} near-duplicates at threshold {args.threshold}",
+        f"\n{len(pairs) + empty} documents, {dupes} near-duplicates at threshold {args.threshold}",
         file=sys.stderr,
     )
+    if empty:
+        print(
+            f"{empty} had no text after extraction and were not compared; "
+            "build counts these as empty",
+            file=sys.stderr,
+        )
     return 0
 
 

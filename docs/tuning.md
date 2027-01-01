@@ -53,7 +53,9 @@ value among documents that failed only that rule on the adjustable side.
 For an even count, choose the middle value closer to the current setting.
 Replay the rule at that value because reported ratios can be rounded.
 If no document would be recovered, keep the current threshold. For rules
-with both a minimum and a maximum, only the reported minimum is adjusted.
+with both a minimum and a maximum, only the minimum is adjusted. Documents
+above the maximum stay in their script's distribution and failure count.
+Lowering the minimum cannot recover them.
 
 ## Reading stats.json
 

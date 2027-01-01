@@ -5,9 +5,9 @@ from collections.abc import Iterable
 from statistics import median, median_high, median_low
 
 from . import heuristics as h
+from .language import profile
 
-# The argument corresponding to Rule.threshold. For two-sided rules it
-# describes the floor only. Leave the upper bound in place when replaying.
+# For two-sided rules, tune the floor and leave the upper bound in place.
 _PARAMETERS = {
     h.word_count: "lo",
     h.mean_word_length: "lo",
@@ -21,6 +21,7 @@ _PARAMETERS = {
     h.char_count: "lo",
     h.symbol_to_char_ratio: "max_ratio",
 }
+_RANGE_RULES = {check.__name__ for check, parameter in _PARAMETERS.items() if parameter == "lo"}
 
 
 def _suggest(check, parameter, current, candidates):
@@ -45,14 +46,19 @@ def diagnose(texts: Iterable[str]) -> dict:
     candidates = defaultdict(list)
     sampled = passed = 0
     for text in texts:
-        report = h.assess(text)
+        checks = h.select_rules(profile(text))
+        report = h.assess(text, rules=checks)
         sampled += 1
         passed += report.passed
         # Changing one rule can only recover a document that failed it alone.
         single_failure = len(report.failures) == 1
-        for rule in report.rules:
-            # E.g. Hangul has a different mean word length floor.
-            key = (rule.name, rule.threshold)
+        for check, rule in zip(checks, report.rules, strict=True):
+            threshold = rule.threshold
+            if not rule.passed and rule.name in _RANGE_RULES:
+                # An overlong text reports the ceiling. An empty input gives
+                # the selected rule's floor, including the lower Hangul floor.
+                threshold = check("").threshold
+            key = (rule.name, threshold)
             values[key].append(rule.value)
             if not rule.passed:
                 failures[key] += 1

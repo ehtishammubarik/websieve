@@ -129,6 +129,18 @@ class QualityReport:
         return out
 
 
+def _failed_bound(value: float, lo: float, hi: float) -> float:
+    """The end of a range to report as the threshold.
+
+    A range rule has two thresholds and a `Rule` carries one. Always reporting
+    `lo` made a document dropped for being too long read as 100,001 words
+    against a threshold of 50: a value far above the number it supposedly
+    failed, which says neither why nor by how much. A pass still reports `lo`,
+    so the common case and existing reports are unchanged. See #80.
+    """
+    return hi if value > hi else lo
+
+
 def words(text: str) -> list[str]:
     """Tokenize to alphabetic words. Digits and punctuation are excluded."""
     return _WORD.findall(text)
@@ -142,7 +154,7 @@ def words(text: str) -> list[str]:
 def word_count(text: str, *, lo: int = 50, hi: int = 100_000) -> Rule:
     """Gopher: drop documents outside 50 to 100,000 words."""
     n = len(words(text))
-    return Rule("word_count", lo <= n <= hi, n, lo)
+    return Rule("word_count", lo <= n <= hi, n, _failed_bound(n, lo, hi))
 
 
 def mean_word_length(text: str, *, lo: float = 3.0, hi: float = 10.0) -> Rule:
@@ -154,7 +166,7 @@ def mean_word_length(text: str, *, lo: float = 3.0, hi: float = 10.0) -> Rule:
     if not w:
         return Rule("mean_word_length", False, 0.0, lo)
     m = statistics.fmean(len(x) for x in w)
-    return Rule("mean_word_length", lo <= m <= hi, round(m, 2), lo)
+    return Rule("mean_word_length", lo <= m <= hi, round(m, 2), _failed_bound(m, lo, hi))
 
 
 def symbol_to_word_ratio(text: str, *, max_ratio: float = 0.10) -> Rule:
@@ -251,7 +263,7 @@ def char_count(text: str, *, lo: int = 80, hi: int = 400_000) -> Rule:
     equivalence would silently move the bar between languages.
     """
     n = sum(1 for c in text if c.isalpha())
-    return Rule("char_count", lo <= n <= hi, n, lo)
+    return Rule("char_count", lo <= n <= hi, n, _failed_bound(n, lo, hi))
 
 
 def symbol_to_char_ratio(text: str, *, max_ratio: float = 0.05) -> Rule:

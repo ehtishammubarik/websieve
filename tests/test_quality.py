@@ -68,6 +68,51 @@ def test_report_serializes_with_values_and_thresholds():
     assert d["rules"]["word_count"]["threshold"] == 50
 
 
+# A range rule reports the end of the range that failed (issue #80). It used
+# to report the lower bound always, so "too long" read as a value far above
+# the threshold it was said to have failed.
+@pytest.mark.parametrize(
+    ("rule", "too_much", "hi"),
+    [
+        (q.word_count, "word " * 100_001, 100_000),
+        (q.mean_word_length, "abcdefghijklmnop " * 60, 10.0),
+        (q.char_count, "\u5b57" * 400_001, 400_000),
+    ],
+    ids=["word_count", "mean_word_length", "char_count"],
+)
+def test_a_range_rule_failed_at_the_top_reports_the_upper_bound(rule, too_much, hi):
+    result = rule(too_much)
+    assert not result.passed
+    assert result.threshold == hi
+    assert result.value > result.threshold
+
+
+@pytest.mark.parametrize(
+    ("rule", "too_little", "lo"),
+    [
+        (q.word_count, "three short words", 50),
+        (q.mean_word_length, "a b c d e f g h", 3.0),
+        (q.char_count, "\u5b57" * 10, 80),
+    ],
+    ids=["word_count", "mean_word_length", "char_count"],
+)
+def test_a_range_rule_failed_at_the_bottom_still_reports_the_lower_bound(rule, too_little, lo):
+    result = rule(too_little)
+    assert not result.passed
+    assert result.threshold == lo
+    assert result.value < result.threshold
+
+
+def test_a_custom_upper_bound_is_the_one_reported():
+    result = q.word_count("word " * 30, lo=5, hi=20)
+    assert (result.passed, result.value, result.threshold) == (False, 30, 20)
+
+
+def test_the_upper_bound_reaches_the_serialized_report():
+    rules = q.assess("word " * 100_001).to_dict()["rules"]
+    assert rules["word_count"] == {"passed": False, "value": 100_001, "threshold": 100_000}
+
+
 def test_all_rules_run_even_after_a_failure():
     # A failure must not short circuit; the breakdown is the whole point.
     report = q.assess("x")

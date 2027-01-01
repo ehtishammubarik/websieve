@@ -370,7 +370,21 @@ def cmd_assess(args: argparse.Namespace) -> int:
 
 
 def cmd_dedup(args: argparse.Namespace) -> int:
-    pairs = [(d.url, prepare(d).text) for d in _read_docs(args.input)]
+    pairs: list[tuple[str, str]] = []
+    empty = 0
+    for doc in _read_docs(args.input):
+        text = prepare(doc).text
+        if not text:
+            # Text with no shingles gets one fixed sentinel signature, so every
+            # empty document compared as identical to the first and the report
+            # listed failed extractions as near-duplicates at 1.0000. `build`
+            # drops these as empty before dedup sees them; the two commands
+            # must describe the same corpus the same way. See #81.
+            empty += 1
+            if args.verbose:
+                print(f"{doc.url}\tEMPTY")
+            continue
+        pairs.append((doc.url, text))
     dupes = 0
     for key, is_dup, matched, sim in deduplicate(
         pairs, threshold=args.threshold, num_perm=args.num_perm, bands=args.bands
@@ -381,9 +395,15 @@ def cmd_dedup(args: argparse.Namespace) -> int:
         elif args.verbose:
             print(f"{key}\tUNIQUE")
     print(
-        f"\n{len(pairs)} documents, {dupes} near-duplicates at threshold {args.threshold}",
+        f"\n{len(pairs) + empty} documents, {dupes} near-duplicates at threshold {args.threshold}",
         file=sys.stderr,
     )
+    if empty:
+        print(
+            f"{empty} had no text after extraction and were not compared; "
+            "build counts these as empty",
+            file=sys.stderr,
+        )
     return 0
 
 

@@ -57,6 +57,7 @@ Shipped, tested, and on PyPI.
 | Adaptive batching for embedding | oversized documents get their own batch rather than being dropped |
 | Sharded JSONL and Parquet output | verifiable manifests |
 | `build`, `assess`, `dedup`, `extract` | plus `assess --sample N` for calibration ([#10]) |
+| [`websieve doctor`](docs/tuning.md#preview-thresholds-with-doctor) | Preview thresholds and estimate the effect of changing one rule on a fixed sample ([#78]) |
 | **Malformed lines counted, not lost** | `seen == kept + dropped + malformed` closes ([#27]) |
 | **`--strict` and `--max-malformed N`** | opt-in exit codes; the default still counts and continues ([#31]) |
 | **`--version` and `websieve.__version__`** | recorded into `manifest.json` and `stats.json` ([#32]) |
@@ -97,7 +98,6 @@ and none of it blocks 0.2.
 | [Near-duplicate detection across chunks](https://github.com/ehtishammubarik/websieve/issues/21) | Not just whole documents |
 | [Streaming from S3 and GCS](https://github.com/ehtishammubarik/websieve/issues/7) | Read a crawl without staging it locally |
 | [HuggingFace Hub publishing](https://github.com/ehtishammubarik/websieve/issues/17) | Straight from `build` |
-| [`websieve doctor`](https://github.com/ehtishammubarik/websieve/issues/18) | Recommend thresholds instead of making people guess |
 
 ## Not planned
 
@@ -172,5 +172,6 @@ build it twice.
 [#68]: https://github.com/ehtishammubarik/websieve/pull/68
 [#71]: https://github.com/ehtishammubarik/websieve/pull/71
 [#73]: https://github.com/ehtishammubarik/websieve/pull/73
+[#78]: https://github.com/ehtishammubarik/websieve/pull/78
 [#82]: https://github.com/ehtishammubarik/websieve/pull/82
 [#44]: https://github.com/ehtishammubarik/websieve/issues/44

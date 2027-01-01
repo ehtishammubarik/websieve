@@ -8,6 +8,55 @@ against defaults chosen for general web text.
 websieve assess crawl.jsonl -v | head -50
 ```
 
+## Preview thresholds with doctor
+
+`websieve doctor crawl.jsonl --sample 1000 --seed 0` uses the same reservoir
+sample, extraction and script-aware rules as `assess`. It reads the full
+stream and keeps up to 1,000 documents by default. Use `-` for stdin or
+`--json` for a machine-readable report. It never writes a configuration.
+
+Try this four-document sample.
+
+```bash
+python - <<'PY' > sample.jsonl
+import json
+for i, n in enumerate([60, 20, 20, 20]):
+    text = " ".join(["example"] * n)
+    if i != 3:
+        text += "."
+    print(json.dumps({"url": f"doc-{i}", "text": text}))
+PY
+websieve doctor sample.jsonl --sample 4 --seed 0
+```
+
+The first few lines show the current pass rate and the suggested word minimum.
+
+```text
+Quality pass rate  1/4 (25.0%)
+Suggested changes, one at a time. No settings changed.
+word_count lo=50  3/4 failed, min/median/max 20/20.0/60, suggest 20 (+2 docs, +50.0 pp)
+```
+
+Lowering only the minimum from 50 to 20 words would raise the quality pass
+rate from 25% to 75%. The last document still fails the punctuation rule.
+The change is **50 percentage points** across the sample (`keep_rate_delta`
+is `0.5` in JSON). This estimate precedes deduplication. Don't add deltas
+together or assume that keeping more documents makes the corpus better.
+Inspect examples before changing any thresholds.
+
+Each row summarizes documents that used that rule and threshold. For example,
+Chinese text uses character counts, and the Korean word-length floor has its
+own row. A rule with no observations has a null distribution in JSON.
+
+The suggestion is a heuristic. For each rule, take the middle observed
+value among documents that failed only that rule on the adjustable side.
+For an even count, choose the middle value closer to the current setting.
+Replay the rule at that value because reported ratios can be rounded.
+If no document would be recovered, keep the current threshold. For rules
+with both a minimum and a maximum, only the minimum is adjusted. Documents
+above the maximum stay in their script's distribution and failure count.
+Lowering the minimum cannot recover them.
+
 ## Reading stats.json
 
 Every run writes `stats.json`. The field that matters is `quality_failures`: it

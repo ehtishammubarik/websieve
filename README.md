@@ -194,6 +194,7 @@ That breakdown is the point. A filter you cannot attribute is a filter you canno
 ```bash
 websieve assess crawl.jsonl -v                  # what would be dropped, and why. Drops nothing.
 websieve assess crawl.jsonl --sample 1000      # same, on a sample, for large crawls
+websieve doctor crawl.jsonl --sample 1000      # preview quality thresholds and their estimated effects
 websieve dedup  crawl.jsonl         # duplicate clusters with similarity scores
 websieve extract page.html          # main-content text from one page
 ```

@@ -344,6 +344,69 @@ def test_dedup_command_reports_duplicates(tmp_path, capsys):
     assert "DUPLICATE_OF" in capsys.readouterr().out
 
 
+# `dedup` compared documents with no text (issue #81). Every one of them got
+# the same sentinel signature, so a crawl with failed extractions produced a
+# report full of pairs that share nothing, where `build` says "empty".
+EMPTY_DOCS = [
+    {"url": "e1", "text": ""},
+    {"url": "e2", "html": "<html><body></body></html>"},
+    {"url": "e3", "text": " \n\t "},
+]
+
+
+def test_dedup_does_not_pair_documents_that_have_no_text(tmp_path, capsys):
+    src = write_input(tmp_path, EMPTY_DOCS)
+
+    assert main(["dedup", src]) == 0
+
+    captured = capsys.readouterr()
+    assert "DUPLICATE_OF" not in captured.out
+    assert "3 documents, 0 near-duplicates" in captured.err
+    assert "3 had no text after extraction and were not compared" in captured.err
+
+
+def test_dedup_still_pairs_real_duplicates_around_empty_documents(tmp_path, capsys):
+    docs = [
+        EMPTY_DOCS[0],
+        {"url": "u1", "text": PROSE},
+        EMPTY_DOCS[1],
+        {"url": "u2", "text": PROSE},
+    ]
+    src = write_input(tmp_path, docs)
+
+    assert main(["dedup", src, "-v"]) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out.count("DUPLICATE_OF") == 1
+    assert "u2\tDUPLICATE_OF\tu1\t1.0000" in captured.out
+    assert "e1\tEMPTY" in captured.out and "e2\tEMPTY" in captured.out
+    assert "u1\tUNIQUE" in captured.out
+    assert "4 documents, 1 near-duplicates" in captured.err
+    assert "2 had no text" in captured.err
+
+
+def test_dedup_and_build_agree_on_which_documents_are_empty(tmp_path, capsys):
+    """The count `dedup` sets aside must be the count `build` calls empty."""
+    src = write_input(tmp_path, [*EMPTY_DOCS, {"url": "u1", "text": PROSE}])
+    out = tmp_path / "ds"
+
+    assert main(["build", src, "-o", str(out)]) == 0
+    capsys.readouterr()
+    assert main(["dedup", src]) == 0
+
+    stats = json.loads((out / "stats.json").read_text())["stats"]
+    assert stats["dropped_by_stage"]["empty"] == 3
+    assert "3 had no text" in capsys.readouterr().err
+
+
+def test_dedup_says_nothing_about_empty_documents_when_there_are_none(tmp_path, capsys):
+    src = write_input(tmp_path, [{"url": "u1", "text": PROSE}])
+
+    assert main(["dedup", src]) == 0
+
+    assert "no text" not in capsys.readouterr().err
+
+
 def test_extract_command_json_output(tmp_path, capsys):
     page = tmp_path / "p.html"
     page.write_text(f"<html><head><title>T</title></head><body><p>{PROSE}</p></body></html>")

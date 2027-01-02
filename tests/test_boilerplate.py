@@ -87,3 +87,52 @@ def test_long_unsemantic_link_cloud_stays_outside_body_run():
 
     assert BODY in text
     assert "Related story" not in text
+
+
+# -- void elements in the drop set -------------------------------------------
+
+_AFTER = "".join(
+    f"<p>Paragraph {i} of the article carries on after the player with real body text.</p>"
+    for i in range(5)
+)
+
+
+def test_text_after_an_unclosed_embed_is_still_extracted():
+    # <embed> is void: HTML gives it no end tag, so nothing ever lowered the
+    # drop depth it raised and the rest of the page was discarded.
+    text, _ = extract(f"<html><body><p>{BODY}</p><embed src='player.swf'>{_AFTER}</body></html>")
+    assert BODY in text
+    for i in range(5):
+        assert f"Paragraph {i} of the article" in text
+
+
+def test_every_spelling_of_embed_extracts_the_same_text():
+    pages = [
+        f"<body><p>{BODY}</p>{tag}{_AFTER}</body>"
+        for tag in ("<embed src='p.swf'>", "<embed src='p.swf'/>", "<embed src='p.swf'></embed>")
+    ]
+    assert len({extract(page)[0] for page in pages}) == 1
+
+
+def test_object_wrapping_an_embed_drops_its_fallback_and_nothing_after_it():
+    page = (
+        f"<body><p>{BODY}</p>"
+        "<object data='p.swf'><embed src='p.swf'>"
+        "<p>You need the Flash plugin installed to watch this video in your browser.</p>"
+        f"</object>{_AFTER}</body>"
+    )
+    text, _ = extract(page)
+    assert "Flash plugin" not in text
+    assert "Paragraph 4 of the article" in text
+
+
+def test_a_closing_embed_tag_does_not_end_the_element_it_sits_in():
+    page = (
+        f"<body><p>{BODY}</p>"
+        "<object data='p.swf'><embed src='p.swf'></embed>"
+        "<p>You need the Flash plugin installed to watch this video in your browser.</p>"
+        f"</object>{_AFTER}</body>"
+    )
+    text, _ = extract(page)
+    assert "Flash plugin" not in text
+    assert "Paragraph 4 of the article" in text

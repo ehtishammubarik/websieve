@@ -57,6 +57,11 @@ _DROP_ELEMENTS = frozenset(
 # would close whatever dropped element the embed sits inside.
 _VOID_DROP_ELEMENTS = frozenset({"embed"})
 
+# Named rather than matched by shape. "Two characters starting with h" is
+# also `hr`, and text after a rule then counted as a heading: exempt from
+# `min_block_chars`, and scored at the heading rate when it was a paragraph.
+_HEADING_ELEMENTS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
+
 # Elements that end a text block.
 _BLOCK_ELEMENTS = frozenset(
     {
@@ -144,7 +149,7 @@ class _Extractor(HTMLParser):
         elif tag == "a":
             self._anchor_depth += 1
         elif tag in _BLOCK_ELEMENTS:
-            self._new_block(heading=tag.startswith("h") and len(tag) == 2)
+            self._new_block(heading=tag in _HEADING_ELEMENTS)
 
     def handle_endtag(self, tag: str) -> None:
         if tag in _VOID_DROP_ELEMENTS:

@@ -95,8 +95,11 @@ def check_wheel(wheel: Path) -> None:
         if runtime:
             fail(f"wheel declares runtime dependencies: {runtime}")
         else:
-            extras = sum(1 for ln in text.splitlines()
-                         if ln.startswith("Requires-Dist:") and "extra ==" in ln)
+            extras = sum(
+                1
+                for ln in text.splitlines()
+                if ln.startswith("Requires-Dist:") and "extra ==" in ln
+            )
             ok(f"zero runtime dependencies ({extras} behind extras)")
 
         # 4. Every module in the source tree is actually in the wheel.
@@ -119,8 +122,10 @@ def check_wheel(wheel: Path) -> None:
             packaged = {n for n in names if n.startswith("websieve/") and n.endswith(".py")}
             missing = sorted(expected - packaged)
             if missing:
-                fail(f"{len(missing)} module(s) in the source tree are absent "
-                     f"from the wheel: {missing[:5]}")
+                fail(
+                    f"{len(missing)} module(s) in the source tree are absent "
+                    f"from the wheel: {missing[:5]}"
+                )
             else:
                 ok(f"all {len(expected)} source modules present in wheel")
 
@@ -131,8 +136,12 @@ def check_sdist(sdist: Path) -> None:
     print(f"\n{sdist.name}")
     with tarfile.open(sdist) as tf:
         names = tf.getnames()
-    bad = [n for n in names for p in FORBIDDEN_PATTERNS
-           if p.search(n) and not p.pattern.startswith("(^|/)tests?")]
+    bad = [
+        n
+        for n in names
+        for p in FORBIDDEN_PATTERNS
+        if p.search(n) and not p.pattern.startswith("(^|/)tests?")
+    ]
     if bad:
         fail(f"forbidden files in sdist: {sorted(set(bad))[:5]}")
     else:

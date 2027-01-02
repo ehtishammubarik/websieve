@@ -159,3 +159,37 @@ def test_text_between_embed_tags_is_ordinary_content():
     inner = "A sentence someone wrote between the embed tags, long enough to be kept."
     text, _ = extract(f"<body><p>{BODY}</p><embed src='p.swf'>{inner}</embed>{_AFTER}</body>")
     assert inner in text
+
+
+# -- <hr> is not a heading -----------------------------------------------------
+
+
+def test_short_text_after_a_rule_is_dropped_like_any_other_short_block():
+    # `hr` matched the old heading test, so a block opened by a rule was
+    # exempt from min_block_chars and share links and bylines came through.
+    page = f"<body>{_AFTER}<hr>Share this<p>{BODY}</p></body>"
+    text, _ = extract(page)
+    assert "Share this" not in text
+    assert BODY in text
+
+
+def test_a_rule_and_a_line_break_split_blocks_the_same_way():
+    with_rule = extract(f"<body>{_AFTER}<hr>Share this<p>{BODY}</p></body>")[0]
+    with_break = extract(f"<body>{_AFTER}<br>Share this<p>{BODY}</p></body>")[0]
+    assert with_rule == with_break
+
+
+def test_a_paragraph_after_a_rule_is_scored_as_prose_not_as_a_heading():
+    # A heading scores at half weight. Scored that way, the one real paragraph
+    # on this page was weak enough that the link block below it joined the run.
+    prose = "Sentence of ordinary article prose that runs long enough to count as body. " * 2
+    side = (
+        "<div><a href='/x'>link text here</a> "
+        "A medium sized side block with some words in it to score.</div>"
+    )
+    assert extract(f"<body><hr>{prose}{side}</body>")[0] == prose.strip()
+
+
+def test_real_headings_are_still_kept_when_short():
+    text, _ = extract(f"<body><h2>Setup</h2><p>{BODY}</p><h6>Notes</h6><p>{BODY2}</p></body>")
+    assert text.split("\n\n") == ["Setup", BODY, "Notes", BODY2]

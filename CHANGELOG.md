@@ -105,6 +105,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   out on newer Python releases. Text written between `<embed>` and `</embed>`
   is now kept as ordinary content, which is how a browser reads it. Pages with
   neither tag extract exactly as before.
+- **Text after an `<hr>` is no longer treated as a heading** ([#87], [#90]).
+  The extractor took any two-character tag starting with `h` for a heading,
+  which is `h1` to `h6` and also `hr`. A block opened by a rule was exempt
+  from `min_block_chars`, so share links, bylines and captions after a rule
+  were kept, and a real paragraph there was scored at half weight. Text after
+  `<hr>` is now handled as text after `<br>` always was. This can remove
+  text: a page made only of short fragments separated by rules used to keep
+  them and now extracts as empty, which `build` counts under `empty`.
 - **An output path that is a file is an error message, not a traceback**
   ([#74], [#75]). `build -o` pointed at a file, most often the input file by
   mistake, raised `FileExistsError` from inside `Path.mkdir`, and a path
@@ -246,8 +254,10 @@ the ROADMAP false. See the [0.2 milestone](https://github.com/ehtishammubarik/we
 [#84]: https://github.com/ehtishammubarik/websieve/pull/84
 [#85]: https://github.com/ehtishammubarik/websieve/issues/85
 [#86]: https://github.com/ehtishammubarik/websieve/issues/86
+[#87]: https://github.com/ehtishammubarik/websieve/issues/87
 [#88]: https://github.com/ehtishammubarik/websieve/pull/88
 [#89]: https://github.com/ehtishammubarik/websieve/pull/89
+[#90]: https://github.com/ehtishammubarik/websieve/pull/90
 
 ## [0.1.1] - 2026-07-28
 

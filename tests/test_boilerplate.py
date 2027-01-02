@@ -136,3 +136,26 @@ def test_a_closing_embed_tag_does_not_end_the_element_it_sits_in():
     text, _ = extract(page)
     assert "Flash plugin" not in text
     assert "Paragraph 4 of the article" in text
+
+
+def test_noembed_fallback_after_an_embed_is_dropped_and_leaves_no_markup():
+    # Once the embed stopped swallowing the page, its usual companion was
+    # exposed: some HTMLParser versions pass <noembed> content through as raw
+    # text, tags included.
+    page = (
+        f"<body><p>{BODY}</p><embed src='p.swf'>"
+        "<noembed><p>Your browser does not support embedded media of this kind.</p></noembed>"
+        f"{_AFTER}</body>"
+    )
+    text, _ = extract(page)
+    assert "does not support" not in text
+    assert "<p>" not in text
+    assert "Paragraph 4 of the article" in text
+
+
+def test_text_between_embed_tags_is_ordinary_content():
+    # A void element has no content, so text written between <embed> and
+    # </embed> belongs to the parent, which is how a browser reads it too.
+    inner = "A sentence someone wrote between the embed tags, long enough to be kept."
+    text, _ = extract(f"<body><p>{BODY}</p><embed src='p.swf'>{inner}</embed>{_AFTER}</body>")
+    assert inner in text

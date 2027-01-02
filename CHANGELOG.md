@@ -100,8 +100,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before it stopped dropping. A page with `<embed src="...">`, or the usual
   `<object><embed></object>` player markup, came out as only the text above
   the player, and in `build` as a truncated or empty record. The tag now drops
-  itself and nothing after it. Pages without a bare `<embed>` extract exactly
-  as before.
+  itself and nothing after it. `<noembed>` fallback text is dropped with it,
+  as `<noscript>` already was; kept, it reached the text with its tags spelled
+  out on newer Python releases. Text written between `<embed>` and `</embed>`
+  is now kept as ordinary content, which is how a browser reads it. Pages with
+  neither tag extract exactly as before.
 - **An output path that is a file is an error message, not a traceback**
   ([#74], [#75]). `build -o` pointed at a file, most often the input file by
   mistake, raised `FileExistsError` from inside `Path.mkdir`, and a path

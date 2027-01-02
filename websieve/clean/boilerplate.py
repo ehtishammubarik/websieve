@@ -40,6 +40,10 @@ _DROP_ELEMENTS = frozenset(
         "iframe",
         "object",
         "embed",
+        # What a browser shows when it cannot embed: never body text. Newer
+        # HTMLParser releases also hand its contents over as raw text, so kept,
+        # the fallback reached the corpus with its tags spelled out.
+        "noembed",
         "figure",
         "figcaption",
     }

@@ -95,6 +95,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that matched. Both versions of the re-crawled URL are still kept, as before,
   and no threshold changes. `len()` of an `LSHIndex` now counts signatures, not
   distinct keys.
+- **A bare `<embed>` no longer costs the rest of the page** ([#86], [#89]).
+  `<embed>` is a void element with no end tag, and the extractor waited for one
+  before it stopped dropping. A page with `<embed src="...">`, or the usual
+  `<object><embed></object>` player markup, came out as only the text above
+  the player, and in `build` as a truncated or empty record. The tag now drops
+  itself and nothing after it. Pages without a bare `<embed>` extract exactly
+  as before.
 - **An output path that is a file is an error message, not a traceback**
   ([#74], [#75]). `build -o` pointed at a file, most often the input file by
   mistake, raised `FileExistsError` from inside `Path.mkdir`, and a path
@@ -235,7 +242,9 @@ the ROADMAP false. See the [0.2 milestone](https://github.com/ehtishammubarik/we
 [#83]: https://github.com/ehtishammubarik/websieve/pull/83
 [#84]: https://github.com/ehtishammubarik/websieve/pull/84
 [#85]: https://github.com/ehtishammubarik/websieve/issues/85
+[#86]: https://github.com/ehtishammubarik/websieve/issues/86
 [#88]: https://github.com/ehtishammubarik/websieve/pull/88
+[#89]: https://github.com/ehtishammubarik/websieve/pull/89
 
 ## [0.1.1] - 2026-07-28
 

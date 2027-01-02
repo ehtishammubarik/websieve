@@ -132,11 +132,19 @@ def test_a_repeated_key_keeps_every_signature_it_was_added_with():
 def test_a_repeated_key_is_reported_once_at_its_best_similarity():
     mh = MinHash(num_perm=128)
     idx = LSHIndex(num_perm=128, bands=64)
-    idx.add("page", mh.signature(B))
     idx.add("page", mh.signature(A))
+    idx.add("page", mh.signature(B))
     matches = idx.duplicates(mh.signature(A), 0.5)
     assert matches == [("page", 1.0)]
     assert idx.query(mh.signature(A)) == {"page"}
+
+
+def test_equal_similarities_come_back_in_the_order_they_were_added():
+    mh = MinHash(num_perm=128)
+    idx = LSHIndex(num_perm=128, bands=32)
+    for key in ("zeta", "alpha", "mid", "beta"):
+        idx.add(key, mh.signature(A))
+    assert [k for k, _ in idx.duplicates(mh.signature(A), 0.8)] == ["zeta", "alpha", "mid", "beta"]
 
 
 def test_exclude_filters_every_signature_of_a_repeated_key():

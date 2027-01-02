@@ -171,9 +171,11 @@ class LSHIndex:
 
         Each candidate is verified against the signature whose bands matched.
         A key indexed more than once is reported once, at its best similarity.
+        Equal similarities come back in the order the keys were added, so the
+        match a report names does not depend on set iteration order.
         """
         best: dict[str, float] = {}
-        for slot in self._candidates(signature):
+        for slot in sorted(self._candidates(signature)):
             key, indexed = self._entries[slot]
             if key == exclude:
                 continue

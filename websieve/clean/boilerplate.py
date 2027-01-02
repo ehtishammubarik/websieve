@@ -40,10 +40,22 @@ _DROP_ELEMENTS = frozenset(
         "iframe",
         "object",
         "embed",
+        # What a browser shows when it cannot embed: never body text. Newer
+        # HTMLParser releases also hand its contents over as raw text, so kept,
+        # the fallback reached the corpus with its tags spelled out.
+        "noembed",
         "figure",
         "figcaption",
     }
 )
+
+# Dropped elements that HTML defines as void: they have no content and no end
+# tag. Dropping is tracked as a depth that a start tag raises and an end tag
+# lowers, so a void one raised it for good and took the rest of the page with
+# it. `<object><embed></object>`, the usual markup for an embedded player, left
+# one level open the same way. An optional `</embed>` is ignored too, or it
+# would close whatever dropped element the embed sits inside.
+_VOID_DROP_ELEMENTS = frozenset({"embed"})
 
 # Elements that end a text block.
 _BLOCK_ELEMENTS = frozenset(
@@ -120,6 +132,8 @@ class _Extractor(HTMLParser):
 
     # -- parser hooks ----------------------------------------------------
     def handle_starttag(self, tag: str, attrs) -> None:
+        if tag in _VOID_DROP_ELEMENTS:
+            return
         if tag in _DROP_ELEMENTS:
             self._drop_depth += 1
             return
@@ -133,6 +147,8 @@ class _Extractor(HTMLParser):
             self._new_block(heading=tag.startswith("h") and len(tag) == 2)
 
     def handle_endtag(self, tag: str) -> None:
+        if tag in _VOID_DROP_ELEMENTS:
+            return
         if tag in _DROP_ELEMENTS:
             self._drop_depth = max(0, self._drop_depth - 1)
             return

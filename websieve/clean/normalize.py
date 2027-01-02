@@ -12,6 +12,8 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from websieve.fences import protected_lines
+
 # Zero-width and bidi control characters. These survive naive whitespace
 # collapsing and silently break both hashing and token counts.
 _INVISIBLE = re.compile(
@@ -80,16 +82,36 @@ def collapse_whitespace(text: str) -> str:
     return "\n".join(line.strip() for line in text.split("\n")).strip()
 
 
-def normalize(text: str, *, form: str = "NFKC", fold_quotes: bool = True) -> str:
-    """Full normalization chain.
-
-    Order matters. Invisibles are stripped before normalization so that a
-    zero-width joiner cannot alter how a sequence composes.
-    """
-    if not text:
-        return ""
+def _normalize_prose(text: str, *, form: str, fold_quotes: bool) -> str:
     text = strip_invisible(text)
     text = normalize_unicode(text, form)
     if fold_quotes:
         text = normalize_quotes(text)
     return collapse_whitespace(text)
+
+
+def normalize(text: str, *, form: str = "NFKC", fold_quotes: bool = True) -> str:
+    """Full normalization chain, leaving fenced code blocks byte for byte.
+
+    Order matters. Invisibles are stripped before normalization so that a
+    zero-width joiner cannot alter how a sequence composes. Fenced interiors
+    are exempt from the whole chain because indentation and literal characters
+    carry meaning there.
+    """
+    if not text:
+        return ""
+    lines = text.split("\n")
+    flags = protected_lines(lines)
+    parts: list[str] = []
+    prose: list[str] = []
+    for line, protected in zip(lines, flags, strict=True):
+        if protected:
+            if prose:
+                parts.append(_normalize_prose("\n".join(prose), form=form, fold_quotes=fold_quotes))
+                prose = []
+            parts.append(line)
+        else:
+            prose.append(line)
+    if prose:
+        parts.append(_normalize_prose("\n".join(prose), form=form, fold_quotes=fold_quotes))
+    return "\n".join(parts)

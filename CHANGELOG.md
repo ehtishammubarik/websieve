@@ -86,6 +86,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them as empty. `dedup` now leaves them out of the comparison and says how
   many there were; `-v` lists each as `EMPTY`. `build` is unchanged. Text that
   has characters but no word tokens is still open in [#81].
+- **Near-dedup no longer loses track of a page whose URL appears again**
+  ([#85], [#88]). The LSH index kept one signature per document id, and the id
+  is derived from the URL. When a URL came through twice with different text,
+  the second version replaced the first in the index, and a later copy of the
+  first version was checked against the wrong signature and kept. `build` and
+  `dedup` both missed it. Each candidate is now verified against the signature
+  that matched. Both versions of the re-crawled URL are still kept, as before,
+  and no threshold changes. `len()` of an `LSHIndex` now counts signatures, not
+  distinct keys.
 - **An output path that is a file is an error message, not a traceback**
   ([#74], [#75]). `build -o` pointed at a file, most often the input file by
   mistake, raised `FileExistsError` from inside `Path.mkdir`, and a path
@@ -225,6 +234,8 @@ the ROADMAP false. See the [0.2 milestone](https://github.com/ehtishammubarik/we
 [#82]: https://github.com/ehtishammubarik/websieve/pull/82
 [#83]: https://github.com/ehtishammubarik/websieve/pull/83
 [#84]: https://github.com/ehtishammubarik/websieve/pull/84
+[#85]: https://github.com/ehtishammubarik/websieve/issues/85
+[#88]: https://github.com/ehtishammubarik/websieve/pull/88
 
 ## [0.1.1] - 2026-07-28
 

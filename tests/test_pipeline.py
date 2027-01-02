@@ -31,6 +31,27 @@ def test_drops_near_duplicate():
     assert p.stats.dropped_near_dup == 1
 
 
+def test_drops_near_duplicate_of_an_earlier_version_of_a_recrawled_url():
+    # The same URL twice is one doc_id. The second version used to replace the
+    # first in the near-dedup index, so a mirror of the first version was kept.
+    other = (
+        "Object storage keeps every shard as an immutable blob behind a flat key. "
+        "A dataloader streams those shards in parallel across many worker processes. "
+        "Checksums recorded in the manifest let a reader confirm nothing was truncated. "
+        "Lifecycle rules then move cold shards to a cheaper tier after thirty days. "
+    ) * 4
+    p = Pipeline()
+    docs = [
+        Document(url="https://a.example/page", text=PROSE),
+        Document(url="https://a.example/page", text=other),
+        Document(url="https://b.example/mirror", text=PROSE + " Mirrored copy."),
+    ]
+    kept = [d.url for d in p.process(docs)]
+    assert kept == ["https://a.example/page", "https://a.example/page"]
+    assert p.stats.dropped_near_dup == 1
+    assert p.stats.seen == p.stats.kept + p.stats.dropped
+
+
 def test_drops_low_quality_and_attributes_the_rule():
     p = Pipeline()
     list(p.process([Document(url="u1", text="Home About Contact")]))

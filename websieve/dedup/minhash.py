@@ -109,8 +109,14 @@ class LSHIndex:
 
     num_perm: int = 128
     bands: int = 32
-    _buckets: dict[tuple[int, tuple[int, ...]], list[str]] = field(default_factory=dict, repr=False)
-    _signatures: dict[str, tuple[int, ...]] = field(default_factory=dict, repr=False)
+    _buckets: dict[tuple[int, tuple[int, ...]], list[int]] = field(default_factory=dict, repr=False)
+    # One entry per `add`, and buckets hold positions in this list rather than
+    # keys. A key is not unique: `Document.doc_id` is derived from the URL on
+    # purpose, so a page crawled twice arrives under one key with two texts.
+    # Keyed by key, the second signature replaced the first while the first's
+    # bands stayed in the buckets, so a later copy of the first text was found
+    # as a candidate, verified against the wrong signature, and kept.
+    _entries: list[tuple[str, tuple[int, ...]]] = field(default_factory=list, repr=False)
 
     def __post_init__(self) -> None:
         if self.num_perm % self.bands != 0:
@@ -128,19 +134,30 @@ class LSHIndex:
         return (1.0 / self.bands) ** (1.0 / self.rows)
 
     def add(self, key: str, signature: tuple[int, ...]) -> None:
+        """Index a signature under ``key``.
+
+        Adding under a key already present keeps both signatures. Neither
+        version of a page stops being something a later document can duplicate
+        because the page changed.
+        """
         if len(signature) != self.num_perm:
             raise ValueError(f"signature length {len(signature)} != num_perm {self.num_perm}")
-        self._signatures[key] = signature
+        slot = len(self._entries)
+        self._entries.append((key, signature))
         for i in range(self.bands):
             band = signature[i * self.rows : (i + 1) * self.rows]
-            self._buckets.setdefault((i, band), []).append(key)
+            self._buckets.setdefault((i, band), []).append(slot)
 
-    def query(self, signature: tuple[int, ...], *, exclude: str | None = None) -> set[str]:
-        """Return candidate keys sharing at least one band."""
-        out: set[str] = set()
+    def _candidates(self, signature: tuple[int, ...]) -> set[int]:
+        out: set[int] = set()
         for i in range(self.bands):
             band = signature[i * self.rows : (i + 1) * self.rows]
             out.update(self._buckets.get((i, band), ()))
+        return out
+
+    def query(self, signature: tuple[int, ...], *, exclude: str | None = None) -> set[str]:
+        """Return candidate keys sharing at least one band."""
+        out = {self._entries[slot][0] for slot in self._candidates(signature)}
         out.discard(exclude)
         return out
 
@@ -151,16 +168,25 @@ class LSHIndex:
 
         LSH gives candidates, not answers. Verification is what keeps the false
         positive rate down, and it is cheap because the candidate set is small.
+
+        Each candidate is verified against the signature whose bands matched.
+        A key indexed more than once is reported once, at its best similarity.
+        Equal similarities come back in the order the keys were added, so the
+        match a report names does not depend on set iteration order.
         """
-        out = []
-        for key in self.query(signature, exclude=exclude):
-            s = MinHash.similarity(signature, self._signatures[key])
-            if s >= threshold:
-                out.append((key, s))
-        return sorted(out, key=lambda kv: kv[1], reverse=True)
+        best: dict[str, float] = {}
+        for slot in sorted(self._candidates(signature)):
+            key, indexed = self._entries[slot]
+            if key == exclude:
+                continue
+            s = MinHash.similarity(signature, indexed)
+            if s >= threshold and s > best.get(key, -1.0):
+                best[key] = s
+        return sorted(best.items(), key=lambda kv: kv[1], reverse=True)
 
     def __len__(self) -> int:
-        return len(self._signatures)
+        """Signatures held, which exceeds the number of keys when a key repeats."""
+        return len(self._entries)
 
 
 def deduplicate(

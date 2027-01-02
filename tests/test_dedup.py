@@ -114,6 +114,48 @@ def test_exclude_filters_self_match():
     assert idx.query(sig, exclude="a") == set()
 
 
+def test_a_repeated_key_keeps_every_signature_it_was_added_with():
+    # Document.doc_id is derived from the URL, so a page crawled twice reaches
+    # the index under one key with two texts. Keyed by key, the second add
+    # replaced the first signature and left the first's bands in the buckets:
+    # a copy of the first text was then a candidate verified against the wrong
+    # signature, scored near zero, and was not a duplicate of anything.
+    mh = MinHash(num_perm=128)
+    idx = LSHIndex(num_perm=128, bands=32)
+    idx.add("page", mh.signature(A))
+    idx.add("page", mh.signature(C))
+    assert idx.duplicates(mh.signature(A), 0.8) == [("page", 1.0)]
+    assert idx.duplicates(mh.signature(C), 0.8) == [("page", 1.0)]
+    assert len(idx) == 2
+
+
+def test_a_repeated_key_is_reported_once_at_its_best_similarity():
+    mh = MinHash(num_perm=128)
+    idx = LSHIndex(num_perm=128, bands=64)
+    idx.add("page", mh.signature(A))
+    idx.add("page", mh.signature(B))
+    matches = idx.duplicates(mh.signature(A), 0.5)
+    assert matches == [("page", 1.0)]
+    assert idx.query(mh.signature(A)) == {"page"}
+
+
+def test_equal_similarities_come_back_in_the_order_they_were_added():
+    mh = MinHash(num_perm=128)
+    idx = LSHIndex(num_perm=128, bands=32)
+    for key in ("zeta", "alpha", "mid", "beta"):
+        idx.add(key, mh.signature(A))
+    assert [k for k, _ in idx.duplicates(mh.signature(A), 0.8)] == ["zeta", "alpha", "mid", "beta"]
+
+
+def test_exclude_filters_every_signature_of_a_repeated_key():
+    mh = MinHash(num_perm=128)
+    idx = LSHIndex(num_perm=128, bands=32)
+    idx.add("page", mh.signature(A))
+    idx.add("page", mh.signature(C))
+    idx.add("other", mh.signature(A))
+    assert idx.duplicates(mh.signature(A), 0.8, exclude="page") == [("other", 1.0)]
+
+
 # -- greedy dedup ----------------------------------------------------------
 
 
@@ -129,6 +171,13 @@ def test_threshold_controls_strictness():
     strict = list(deduplicate([("a", A), ("b", B)], threshold=0.99, bands=64))
     assert loose[1][1] is True
     assert strict[1][1] is False
+
+
+def test_a_copy_of_an_earlier_version_of_a_repeated_key_is_still_a_duplicate():
+    out = list(deduplicate([("page", A), ("page", C), ("mirror", A)], threshold=0.8))
+    assert out[0][:3] == ("page", False, None)
+    assert out[1][:3] == ("page", False, None)
+    assert out[2] == ("mirror", True, "page", 1.0)
 
 
 # -- exact hashing ---------------------------------------------------------
